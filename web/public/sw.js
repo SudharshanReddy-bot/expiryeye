@@ -1,4 +1,4 @@
-const CACHE = "expiryeye-web-v2";
+const CACHE = "expiryeye-web-v3";
 const SHELL = ["/", "/index.html", "/manifest.json", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -18,6 +18,20 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
+
+  // Network-first for page navigations so users get latest app without hard refresh.
+  if (event.request.mode === "navigate") {
+    event.respondWith(
+      fetch(event.request).then((resp) => {
+        const copy = resp.clone();
+        caches.open(CACHE).then((c) => c.put(event.request, copy)).catch(() => {});
+        return resp;
+      }).catch(() => caches.match(event.request).then((c) => c || caches.match("./index.html")))
+    );
+    return;
+  }
+
+  // Cache-first for static assets
   event.respondWith(
     caches.match(event.request).then((cached) => cached || fetch(event.request).then((resp) => {
       const copy = resp.clone();
