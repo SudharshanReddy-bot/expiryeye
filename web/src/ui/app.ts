@@ -1,5 +1,6 @@
 import type { Item, Category } from "../domain/types";
 import jsQR from "jsqr";
+import { Html5Qrcode } from "html5-qrcode";
 import { daysLeft, statusFor, formatDate, expiryFromMfg, todayISO } from "../domain/date";
 import { t, type Lang } from "../i18n/i18n";
 import { getState, subscribe, dispatch, newItem, visibleItems } from "../store/store";
@@ -379,6 +380,16 @@ export function mountApp(root: HTMLElement) {
         if (code && code.data) return { raw: code.data, format: "qr_code" };
       }
     } catch {}
+    // Fallback: html5-qrcode scanFile (supports many formats)
+    try {
+      const tempId = "qr-file-temp";
+      let el = document.getElementById(tempId);
+      if (!el) { el = document.createElement("div"); el.id = tempId; el.style.display = "none"; document.body.appendChild(el); }
+      const scanner = new Html5Qrcode(tempId);
+      const text = await scanner.scanFile(file, false);
+      try { await scanner.clear(); } catch {}
+      if (text) return { raw: text, format: "barcode" };
+    } catch {}
     return null;
   }
 
@@ -429,31 +440,60 @@ export function mountApp(root: HTMLElement) {
     box.querySelector("#use-code")?.addEventListener("click", () => openAdd({ name: "", batch: gs1.batch || "", expiryDate: gs1.expiry || "" }));
   }
 
+  let html5Qr: Html5Qrcode | null = null;
+  async function stopHtml5Qr() {
+    try { if (html5Qr && html5Qr.isScanning) await html5Qr.stop(); } catch {}
+    try { if (html5Qr) await html5Qr.clear(); } catch {}
+    html5Qr = null;
+  }
+
   function wireScan() {
     const video = root.querySelector<HTMLVideoElement>("#scan-video");
     const msg = root.querySelector<HTMLElement>("#scan-live-msg");
+    const qrRegionId = "qr-reader-region";
+    // ensure region exists
+    let region = root.querySelector<HTMLElement>("#" + qrRegionId);
+    if (!region && video) {
+      region = document.createElement("div");
+      region.id = qrRegionId;
+      region.style.width = "100%";
+      region.style.minHeight = "260px";
+      video.parentElement?.insertBefore(region, video);
+    }
     root.querySelector("#start-camera")?.addEventListener("click", async () => {
       stopCamera();
+      await stopHtml5Qr();
       try {
-        cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
-        if (video) { video.srcObject = cameraStream; video.style.display = "block"; await video.play(); }
-        if (msg) msg.textContent = lang()==="en"?"Camera on. Point at barcode/QR. Click “Scan now” if auto-detect misses.":lang()==="kn"?"ಕ್ಯಾಮೆರಾ ಚಾಲೂ. ಬಾರ್‌ಕೋಡ್/QR ಗೆ ತೋರಿಸಿ. ಸ್ವಯಂ ಪತ್ತೆ ಆಗದಿದ್ದರೆ “ಈಗ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ” ಒತ್ತಿ.":"कैमरा चालू है। बारकोड/QR की ओर करें। अपने-आप न मिले तो “अभी स्कैन करें” दबाएँ।";
-        scanTimer = window.setInterval(async () => {
-          if (!video || !video.videoWidth) return;
-          const found = await detectBarcodeFromVideo(video);
-          if (found) { stopCamera(); if (video) video.style.display = "none"; if (msg) msg.textContent = tr("scan.codeDetected")+"."; showScanResult(found.raw, found.format); }
-        }, 1000);
+        if (video) { video.style.display = "none"; }
+        if (!region) return;
+        region.style.display = "block";
+        html5Qr = new Html5Qrcode(qrRegionId);
+        if (msg) msg.textContent = lang()==="en"?"Starting camera...":lang()==="kn"?"ಕ್ಯಾಮೆರಾ ಪ್ರಾರಂಭವಾಗುತ್ತಿದೆ...":"कैमरा शुरू हो रहा है...";
+        await html5Qr.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 250, height: 180 } },
+          (decodedText, decodedResult) => {
+            const format = (decodedResult as any)?.result?.format?.formatName || "barcode";
+            if (msg) msg.textContent = tr("scan.codeDetected") + ".";
+            stopHtml5Qr().then(()=>{ if(region) region.style.display="none"; showScanResult(decodedText, String(format)); });
+          },
+          () => {}
+        );
+        if (msg) msg.textContent = lang()==="en"?"Camera on. Point at barcode/QR.":lang()==="kn"?"ಕ್ಯಾಮೆರಾ ಚಾಲೂ. ಬಾರ್‌ಕೋಡ್/QR ಗೆ ತೋರಿಸಿ.":"कैमरा चालू है। बारकोड/QR की ओर करें।";
       } catch (e: any) {
-        if (msg) msg.textContent = (lang()==="en"?"Camera not available. ":lang()==="kn"?"ಕ್ಯಾಮೆರಾ ಲಭ್ಯವಿಲ್ಲ. ":"कैमरा उपलब्ध नहीं। ") + (e?.message || (lang()==="en"?"Allow camera permission or upload an image.":lang()==="kn"?"ಕ್ಯಾಮೆರಾ ಅನುಮತಿ ನೀಡಿ ಅಥವಾ ಚಿತ್ರ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.":"कैमरा अनुमति दें या फोटो अपलोड करें।"));
+        if (msg) msg.textContent = (lang()==="en"?"Camera not available. ":lang()==="kn"?"ಕ್ಯಾಮೆರಾ ಲಭ್ಯವಿಲ್ಲ. ":"कैमरा उपलब्ध नहीं। ") + (e?.message || "");
       }
     });
     root.querySelector("#capture-frame")?.addEventListener("click", async () => {
-      if (!video || !video.videoWidth) { if (msg) msg.textContent = "Start camera first."; return; }
-      const found = await detectBarcodeFromVideo(video);
-      if (found) { stopCamera(); video.style.display = "none"; if (msg) msg.textContent = tr("scan.codeDetected")+"."; showScanResult(found.raw, found.format); }
-      else { if (msg) msg.textContent = lang()==="en"?"No code found in this frame. Try closer/brighter, or upload image.":lang()==="kn"?"ಈ ಫ್ರೇಮ್‌ನಲ್ಲಿ ಕೋಡ್ ಸಿಗಲಿಲ್ಲ. ಹತ್ತಿರ/ಬೆಳಕು ಹೆಚ್ಚಿಸಿ ಅಥವಾ ಚಿತ್ರ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.":"इस फ्रेम में कोड नहीं मिला। पास/उजाले में करें या फोटो अपलोड करें।"; }
+      if (msg) msg.textContent = lang()==="en"?"Auto-scan is running. Hold code steady in camera.":lang()==="kn"?"ಸ್ವಯಂ ಸ್ಕ್ಯಾನ್ ನಡೆಯುತ್ತಿದೆ. ಕೋಡ್ ಸ್ಥಿರವಾಗಿ ಹಿಡಿಯಿರಿ.":"ऑटो-स्कैन चल रहा है। कोड स्थिर रखें।";
     });
-    root.querySelector("#stop-camera")?.addEventListener("click", () => { stopCamera(); if (video) { video.style.display="none"; video.srcObject=null; } if (msg) msg.textContent = lang()==="en"?"Camera stopped.":lang()==="kn"?"ಕ್ಯಾಮೆರಾ ನಿಲ್ಲಿಸಲಾಗಿದೆ.":"कैमरा बंद हुआ।"; });
+    root.querySelector("#stop-camera")?.addEventListener("click", async () => {
+      await stopHtml5Qr();
+      stopCamera();
+      if (region) region.style.display = "none";
+      if (video) { video.style.display="none"; video.srcObject=null; }
+      if (msg) msg.textContent = lang()==="en"?"Camera stopped.":lang()==="kn"?"ಕ್ಯಾಮೆರಾ ನಿಲ್ಲಿಸಲಾಗಿದೆ.":"कैमरा बंद हुआ।";
+    });
 
     root.querySelector<HTMLInputElement>("#barcode-image")?.addEventListener("change", async (e) => {
       const input = e.target as HTMLInputElement;
