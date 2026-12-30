@@ -1,6 +1,7 @@
 import type { Item, Category } from "../domain/types";
 import jsQR from "jsqr";
 import { Html5Qrcode } from "html5-qrcode";
+import Tesseract from "tesseract.js";
 import { daysLeft, statusFor, formatDate, expiryFromMfg, todayISO } from "../domain/date";
 import { t, type Lang } from "../i18n/i18n";
 import { getState, subscribe, dispatch, newItem, visibleItems } from "../store/store";
@@ -461,10 +462,78 @@ export function mountApp(root: HTMLElement) {
 
   let html5Qr: Html5Qrcode | null = null;
   let labelStream: MediaStream | null = null;
+  let labelScanTimer: number | null = null;
+  let labelScanning = false;
   function stopLabelCamera() {
+    if (labelScanTimer) { window.clearInterval(labelScanTimer); labelScanTimer = null; }
+    labelScanning = false;
     if (labelStream) { labelStream.getTracks().forEach(t => t.stop()); labelStream = null; }
     const v = root.querySelector<HTMLVideoElement>("#label-video");
     if (v) { v.srcObject = null; v.style.display = "none"; }
+  }
+
+  function parseDateFromText(text: string): { expiry?: string; mfg?: string } {
+    const t = (text || "").replace(/\s+/g, " ").trim();
+    const out: { expiry?: string; mfg?: string } = {};
+    // common patterns: DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, MM/YYYY, YYYY-MM-DD, DD MMM YYYY
+    const monthMap: Record<string,string> = {jan:"01",feb:"02",mar:"03",apr:"04",may:"05",jun:"06",jul:"07",aug:"08",sep:"09",oct:"10",nov:"11",dec:"12"};
+    function norm(y:string,m:string,d:string) {
+      let yy = Number(y); if (y.length===2) yy += 2000;
+      const mm = Number(m); const dd = Number(d);
+      if (yy<1990||yy>2100||mm<1||mm>12||dd<1||dd>31) return "";
+      const dt = new Date(yy,mm-1,dd);
+      if (dt.getFullYear()!==yy||dt.getMonth()!==mm-1||dt.getDate()!==dd) return "";
+      return `${yy}-${String(mm).padStart(2,"0")}-${String(dd).padStart(2,"0")}`;
+    }
+    const candidates: {type:"expiry"|"mfg"|"any"; date:string; idx:number}[] = [];
+    const lower = t.toLowerCase();
+    function push(type:"expiry"|"mfg"|"any", date:string, idx:number){ if(date) candidates.push({type,date,idx}); }
+
+    // labeled dates
+    const patterns: {type:"expiry"|"mfg"; re: RegExp}[] = [
+      {type:"expiry", re: /\b(?:exp(?:iry)?|use\s*by|best\s*before|bb|bbe)\s*[:\-]?\s*(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})/ig},
+      {type:"expiry", re: /\b(?:exp(?:iry)?|use\s*by|best\s*before|bb|bbe)\s*[:\-]?\s*(\d{1,2}[\/\-.]\d{4})/ig},
+      {type:"expiry", re: /\b(?:exp(?:iry)?|use\s*by|best\s*before|bb|bbe)\s*[:\-]?\s*(\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2})/ig},
+      {type:"mfg", re: /\b(?:mfg|mfd|manufactured|packed\s*on|pkd|dom)\s*[:\-]?\s*(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})/ig},
+      {type:"mfg", re: /\b(?:mfg|mfd|manufactured|packed\s*on|pkd|dom)\s*[:\-]?\s*(\d{1,2}[\/\-.]\d{4})/ig},
+      {type:"mfg", re: /\b(?:mfg|mfd|manufactured|packed\s*on|pkd|dom)\s*[:\-]?\s*(\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2})/ig},
+    ];
+    for (const p of patterns) {
+      let m: RegExpExecArray | null;
+      while ((m = p.re.exec(t))) {
+        const raw = m[1];
+        const d = parseAnyDate(raw);
+        if (d) push(p.type, d, m.index);
+      }
+    }
+
+    function parseAnyDate(raw: string): string {
+      const s = raw.trim();
+      let m = s.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/);
+      if (m) return norm(m[1], m[2], m[3]);
+      m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+      if (m) return norm(m[3], m[2], m[1]);
+      m = s.match(/^(\d{1,2})[\/\-.](\d{4})$/);
+      if (m) return norm(m[2], m[1], "01"); // MM/YYYY
+      m = s.match(/^(\d{1,2})\s*([A-Za-z]{3})\s*(\d{2,4})$/);
+      if (m) { const mon = monthMap[m[2].toLowerCase().slice(0,3)]; if (mon) return norm(m[3], mon, m[1]); }
+      m = s.match(/^([A-Za-z]{3})\s*(\d{2,4})$/);
+      if (m) { const mon = monthMap[m[1].toLowerCase().slice(0,3)]; if (mon) return norm(m[2], mon, "01"); }
+      return "";
+    }
+
+    // fallback: any dates in text
+    if (!candidates.some(c=>c.type==="expiry")) {
+      const re = /\b(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}|\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}|\d{1,2}[\/\-.]\d{4})\b/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(t))) { const d = parseAnyDate(m[1]); if (d) push("any", d, m.index); }
+    }
+
+    const exp = candidates.find(c=>c.type==="expiry")?.date || candidates.filter(c=>c.type==="any").sort((a,b)=>b.date.localeCompare(a.date))[0]?.date;
+    const mfg = candidates.find(c=>c.type==="mfg")?.date || candidates.filter(c=>c.type==="any").sort((a,b)=>a.date.localeCompare(b.date))[0]?.date;
+    if (exp) out.expiry = exp;
+    if (mfg && mfg !== exp) out.mfg = mfg;
+    return out;
   }
   async function stopHtml5Qr() {
     try { if (html5Qr && html5Qr.isScanning) await html5Qr.stop(); } catch {}
@@ -613,27 +682,34 @@ export function mountApp(root: HTMLElement) {
       input.value = "";
     });
 
-    // Live label camera (for printed MFG/expiry)
+    // Live label camera (for printed MFG/expiry) - live OCR + capture
     const labelVideo = root.querySelector<HTMLVideoElement>("#label-video");
     const pmsgEl = () => root.querySelector<HTMLElement>("#photo-scan-msg");
-    root.querySelector("#start-label-camera")?.addEventListener("click", async () => {
-      stopCamera();
-      await stopHtml5Qr();
-      stopLabelCamera();
-      try {
-        labelStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false });
-        if (labelVideo) { labelVideo.srcObject = labelStream; labelVideo.style.display = "block"; await labelVideo.play(); }
-        const pm = pmsgEl(); if (pm) pm.textContent = lang()==="en"?"Label camera on. Point at MFG/Expiry date and tap Capture & read date.":lang()==="kn"?"????? ???????? ????. MFG/???? ?????????? ?????? ????? ?????????? ??? ?????.":"???? ????? ???? ??? MFG/????????? ??? ?? ???? ?? ?????? ???? ??????";
-      } catch (e: any) {
-        const pm = pmsgEl(); if (pm) pm.textContent = (lang()==="en"?"Camera not available. ":lang()==="kn"?"???????? ?????????. ":"????? ?????? ????? ") + (e?.message || "");
-      }
-    });
-    root.querySelector("#capture-label")?.addEventListener("click", async () => {
+
+    async function ocrFrame(): Promise<{expiry?:string;mfg?:string;raw?:string} | null> {
+      if (!labelVideo || !labelVideo.videoWidth) return null;
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 1200 / labelVideo.videoWidth);
+      canvas.width = Math.floor(labelVideo.videoWidth * scale);
+      canvas.height = Math.floor(labelVideo.videoHeight * scale);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(labelVideo, 0, 0, canvas.width, canvas.height);
+      const blob: Blob | null = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.9));
+      if (!blob) return null;
+      const { data } = await Tesseract.recognize(blob, "eng", { } as any);
+      const text = data?.text || "";
+      const dates = parseDateFromText(text);
+      if (dates.expiry || dates.mfg) return { ...dates, raw: text };
+      return null;
+    }
+
+    async function captureAndReadLabel() {
       if (!labelVideo || !labelVideo.videoWidth || !labelStream) {
         const pm = pmsgEl(); if (pm) pm.textContent = lang()==="en"?"Start label camera first.":lang()==="kn"?"????? ????? ???????? ??????????.":"???? ???? ????? ???? ?????";
         return;
       }
-      const pm = pmsgEl(); if (pm) pm.textContent = lang()==="en"?"Capturing and reading date...":lang()==="kn"?"?????????? ?????? ????????????...":"?????? ???? ????? ???? ?? ??? ??...";
+      const pm = pmsgEl(); if (pm) pm.textContent = lang()==="en"?"Reading label...":lang()==="kn"?"????? ????????????...":"???? ???? ?? ??? ??...";
       try {
         const canvas = document.createElement("canvas");
         canvas.width = labelVideo.videoWidth; canvas.height = labelVideo.videoHeight;
@@ -643,10 +719,69 @@ export function mountApp(root: HTMLElement) {
         const blob: Blob | null = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.92));
         if (!blob) throw new Error("capture failed");
         const file = new File([blob], "label.jpg", { type: "image/jpeg" });
-        await handleExpiryPhoto(file);
+
+        // try backend first
+        try {
+          const items = await scanPhoto(file, "one");
+          const it = items?.[0];
+          if (it && (it.expiry || it.expiryDate || it.mfg || it.mfgDate || it.name)) {
+            stopLabelCamera();
+            let expiry = it.expiry || it.expiryDate || "";
+            const mfg = it.mfg || it.mfgDate || "";
+            const months = Number(it.months || 0);
+            if (!expiry && mfg && months > 0) expiry = expiryFromMfg(mfg, Math.round(months * 30)) || "";
+            const pm2 = pmsgEl(); if (pm2) pm2.textContent = expiry ? (lang()==="en"?"Date found from label. Check and save.":lang()==="kn"?"?????????? ?????? ????????. ????????? ?????.":"???? ?? ????? ??? ??? ?????? ??? ?????") : (lang()==="en"?"Label read. Confirm details.":lang()==="kn"?"????? ????????. ???? ?????????.":"???? ??? ????? ????? ???????");
+            openAdd({ name: it.name || "", expiryDate: expiry, mfgDate: mfg, category: (it.category || "other") as Category, shelfLifeDays: months > 0 ? Math.round(months * 30) : undefined });
+            return;
+          }
+        } catch {}
+
+        // fallback: client-side OCR
+        const pm3 = pmsgEl(); if (pm3) pm3.textContent = lang()==="en"?"Reading text from label (OCR)...":lang()==="kn"?"?????????? ???? ???????????? (OCR)...":"???? ?? ??????? ???? ?? ??? ?? (OCR)...";
+        const { data } = await Tesseract.recognize(blob, "eng");
+        const text = data?.text || "";
+        const dates = parseDateFromText(text);
+        if (dates.expiry || dates.mfg) {
+          stopLabelCamera();
+          let expiry = dates.expiry || "";
+          const pm4 = pmsgEl(); if (pm4) pm4.textContent = lang()==="en"?"Date detected from label. Check and save.":lang()==="kn"?"?????????? ?????? ???????????. ????????? ?????.":"???? ?? ????? ??? ??? ?????? ??? ?????";
+          openAdd({ name: "", expiryDate: expiry, mfgDate: dates.mfg || "", category: "other" });
+          return;
+        }
+        const pm5 = pmsgEl(); if (pm5) pm5.textContent = lang()==="en"?"No clear MFG/expiry date found. Move closer to the date and try again.":lang()==="kn"?"?????? MFG/???? ?????? ????????. ?????????? ?????????? ????? ??????????.":"??? MFG/????????? ????? ???? ????? ????? ?? ??? ???? ??? ????? ?????";
       } catch (err: any) {
-        const pm2 = pmsgEl(); if (pm2) pm2.textContent = lang()==="en"?"Could not capture photo. Try again.":lang()==="kn"?"???? ??????????? ?????????????. ????? ??????????.":"???? ?????? ???? ?? ???? ??? ????? ?????";
+        const pm2 = pmsgEl(); if (pm2) pm2.textContent = lang()==="en"?"Could not read label. Try again with better light.":lang()==="kn"?"????? ???? ?????????????. ????? ?????????? ????? ??????????.":"???? ???? ??? ???? ????? ????? ??? ??? ????? ?????";
       }
+    }
+
+    root.querySelector("#start-label-camera")?.addEventListener("click", async () => {
+      stopCamera();
+      await stopHtml5Qr();
+      stopLabelCamera();
+      try {
+        labelStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false });
+        if (labelVideo) { labelVideo.srcObject = labelStream; labelVideo.style.display = "block"; await labelVideo.play(); }
+        const pm = pmsgEl(); if (pm) pm.textContent = lang()==="en"?"Label camera on. Point at MFG/Expiry date ? auto-reading...":lang()==="kn"?"????? ???????? ???. MFG/???? ?????????? ?????? ? ????? ????????????...":"???? ????? ????? MFG/????????? ????? ?? ???? ? ????-?? ??? ??? ??...";
+        // live auto-read every 3s
+        labelScanTimer = window.setInterval(async () => {
+          if (labelScanning || !labelVideo || !labelVideo.videoWidth) return;
+          labelScanning = true;
+          try {
+            const result = await ocrFrame();
+            if (result && (result.expiry || result.mfg)) {
+              stopLabelCamera();
+              const pm2 = pmsgEl(); if (pm2) pm2.textContent = lang()==="en"?"Date detected from label. Check and save.":lang()==="kn"?"?????????? ?????? ???????????. ????????? ?????.":"???? ?? ????? ??? ??? ?????? ??? ?????";
+              openAdd({ name: "", expiryDate: result.expiry || "", mfgDate: result.mfg || "", category: "other" });
+            }
+          } catch {}
+          labelScanning = false;
+        }, 3000);
+      } catch (e: any) {
+        const pm = pmsgEl(); if (pm) pm.textContent = (lang()==="en"?"Camera not available. ":lang()==="kn"?"???????? ?????????. ":"????? ?????? ????? ") + (e?.message || "");
+      }
+    });
+    root.querySelector("#capture-label")?.addEventListener("click", async () => {
+      await captureAndReadLabel();
     });
     root.querySelector("#stop-label-camera")?.addEventListener("click", () => {
       stopLabelCamera();

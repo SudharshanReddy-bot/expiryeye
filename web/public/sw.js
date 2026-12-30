@@ -1,4 +1,4 @@
-const CACHE = "expiryeye-web-v7";
+const CACHE = "expiryeye-web-v8";
 const SHELL = ["/", "/index.html", "/manifest.json", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
