@@ -49,8 +49,14 @@ export async function scanPhoto(file: File, mode: "one" | "many" = "many") {
   const fd = new FormData();
   fd.append("photo", file);
   fd.append("mode", mode);
-  const res = await fetch(BASE + "/api/scan/photo", { method: "POST", body: fd, credentials: "include" });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data?.detail || "Scan failed");
-  return data.items as any[];
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const res = await fetch(BASE + "/api/scan/photo", { method: "POST", body: fd, credentials: "include", signal: ctrl.signal });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as any)?.detail || "Scan failed");
+    return (data as any).items as any[];
+  } finally {
+    clearTimeout(timer);
+  }
 }
