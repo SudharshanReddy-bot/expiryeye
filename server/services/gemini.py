@@ -40,7 +40,7 @@ def scan_expiry_image(photo: bytes, mode: str = "many"):
         raise ValueError("GEMINI_API_KEY not configured")
     endpoint = os.environ.get("GEMINI_ENDPOINT", "https://generativelanguage.googleapis.com/v1beta/models").rstrip("/")
     configured = os.environ.get("GEMINI_MODEL", "").strip()
-    models = [m for m in [configured, "gemini-2.0-flash", "gemini-2.5-flash", "gemini-1.5-flash", "gemini-1.5-flash-8b"] if m]
+    models = [m for m in [configured, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite", "gemini-1.5-flash"] if m]
     # dedupe keep order
     seen=set(); model_list=[]
     for m in models:
