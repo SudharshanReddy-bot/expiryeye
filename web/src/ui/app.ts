@@ -356,20 +356,48 @@ export function mountApp(root: HTMLElement) {
     return null;
   }
 
+  function parseGs1(raw: string) {
+    // Basic GS1 parser for common AIs: (01) GTIN, (17) expiry YYMMDD, (10) batch, (15) best before.
+    const out: {gtin?:string; expiry?:string; batch?:string} = {};
+    const s = raw.replace(/[\x1d]/g, "|");
+    function parseDate(yymmdd: string) {
+      if (!/^\d{6}$/.test(yymmdd)) return "";
+      const yy = Number(yymmdd.slice(0,2)); const mm = Number(yymmdd.slice(2,4)); const dd = Number(yymmdd.slice(4,6));
+      const year = 2000 + yy;
+      const day = dd === 0 ? new Date(year, mm, 0).getDate() : dd;
+      const d = new Date(year, mm-1, day);
+      if (d.getFullYear()!==year || d.getMonth()!==mm-1 || d.getDate()!==day) return "";
+      return `${year}-${String(mm).padStart(2,"0")}-${String(day).padStart(2,"0")}`;
+    }
+    const m17 = s.match(/(?:^|\||\(17\))(\d{6})/);
+    const m15 = s.match(/(?:^|\||\(15\))(\d{6})/);
+    const m10 = s.match(/(?:^|\||\(10\))([^\|]{1,20})/);
+    const m01 = s.match(/(?:^|\||\(01\))(\d{14})/);
+    if (m17) out.expiry = parseDate(m17[1]);
+    if (!out.expiry && m15) out.expiry = parseDate(m15[1]);
+    if (m10) out.batch = m10[1].trim();
+    if (m01) out.gtin = m01[1];
+    return out;
+  }
+
   function showScanResult(raw: string, format: string) {
     const box = root.querySelector<HTMLElement>("#scan-result");
     if (!box) return;
+    const gs1 = parseGs1(raw);
+    const hasExpiry = !!gs1.expiry;
     box.innerHTML = `
       <div class="card">
         <div class="cat">${esc(format || "barcode")}</div>
         <div class="name">${esc(tr("scan.codeDetected"))}</div>
         <div class="meta" style="margin-top:8px;word-break:break-word;">${esc(raw)}</div>
-        <p class="muted" style="margin-top:10px;">${esc(tr("scan.codeHelp"))}</p>
+        ${gs1.expiry ? `<div class="meta" style="margin-top:8px;">Expiry: <strong>${esc(gs1.expiry)}</strong></div>` : ""}
+        ${gs1.batch ? `<div class="meta">Batch: ${esc(gs1.batch)}</div>` : ""}
+        <p class="muted" style="margin-top:10px;">${hasExpiry ? (lang()==="en"?"Expiry found in barcode. Check before saving.":lang()==="kn"?"ಬಾರ್‌ಕೋಡ್‌ನಲ್ಲಿ ಅವಧಿ ಸಿಕ್ಕಿದೆ. ಉಳಿಸುವ ಮೊದಲು ಪರಿಶೀಲಿಸಿ.":"बारकोड में एक्सपायरी मिली। सेव से पहले जांचें।") : (lang()==="en"?"This barcode identifies the product only. Product name/expiry are not inside normal barcodes. Add expiry manually or upload an expiry-label photo.":lang()==="kn"?"ಈ ಬಾರ್‌ಕೋಡ್ ಉತ್ಪನ್ನವನ್ನು ಮಾತ್ರ ಗುರುತಿಸುತ್ತದೆ. ಸಾಮಾನ್ಯ ಬಾರ್‌ಕೋಡ್‌ನಲ್ಲಿ ಹೆಸರು/ಅವಧಿ ಇರುವುದಿಲ್ಲ. ಅವಧಿಯನ್ನು ಕೈಯಿಂದ ಸೇರಿಸಿ ಅಥವಾ ಲೇಬಲ್ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.":"यह बारकोड सिर्फ उत्पाद पहचानता है। सामान्य बारकोड में नाम/एक्सपायरी नहीं होती। एक्सपायरी हाथ से जोड़ें या लेबल फोटो अपलोड करें।")}</p>
         <div class="actions">
           <button class="btn primary" id="use-code" type="button">${esc(tr("action.add"))}</button>
         </div>
       </div>`;
-    box.querySelector("#use-code")?.addEventListener("click", () => openAdd({ name: "", batch: "" }));
+    box.querySelector("#use-code")?.addEventListener("click", () => openAdd({ name: "", batch: gs1.batch || "", expiryDate: gs1.expiry || "" }));
   }
 
   function wireScan() {
