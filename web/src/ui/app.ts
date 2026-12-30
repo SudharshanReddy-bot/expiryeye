@@ -80,7 +80,7 @@ export function mountApp(root: HTMLElement) {
           <div class="brand">
             <div>
               <h1>Expiry<span>Eye</span></h1>
-              <p>Track expiry dates before they surprise you.</p>
+              <p>${esc(tr("hero.sub").length>60?"Track expiry dates before they surprise you.":"Track expiry dates before they surprise you.")}</p>
             </div>
           </div>
           <div class="top-actions">
@@ -92,40 +92,40 @@ export function mountApp(root: HTMLElement) {
         </header>
 
         <nav class="main-nav">
-          ${([["items","Items"],["scan","Scan"],["history","History"],["settings","Settings"]] as [View,string][]).map(([k,label]) =>
+          ${([["items",tr("nav.items")],["scan",tr("nav.scan")],["history",tr("nav.history")],["settings",tr("nav.settings")]] as [View,string][]).map(([k,label]) =>
             `<button class="nav-btn ${view===k?"active":""}" data-view="${k}" type="button">${label}</button>`).join("")}
         </nav>
 
         ${view === "items" ? `
         <section class="hero">
           <div class="hero-card">
-            <div class="eyebrow">Home food & product tracker</div>
-            <h2>Know what to <em>use first.</em></h2>
-            <p class="sub">Keep groceries, medicines, and household items in one clear place. See what’s expiring soon and avoid waste.</p>
+            <div class="eyebrow">${esc(tr("hero.eyebrow"))}</div>
+            <h2>${esc(tr("hero.title1"))}<em>${esc(tr("hero.title2"))}</em></h2>
+            <p class="sub">${esc(tr("hero.sub"))}</p>
             <div class="hero-actions">
               <button class="btn primary" id="add-hero" type="button">${esc(tr("action.add"))}</button>
-              <button class="btn soft" id="go-scan" type="button">Scan / Upload label</button>
+              <button class="btn soft" id="go-scan" type="button">${esc(tr("hero.scan"))}</button>
             </div>
           </div>
           <div class="summary">
-            <h3>Overview</h3>
+            <h3>${esc(tr("overview"))}</h3>
             <div class="stats">
               <div class="stat expired"><div class="num">${c.expired}</div><div class="label">${esc(tr("status.expired"))}</div></div>
               <div class="stat soon"><div class="num">${c.soon}</div><div class="label">${esc(tr("status.soon"))}</div></div>
               <div class="stat safe"><div class="num">${c.safe}</div><div class="label">${esc(tr("status.safe"))}</div></div>
             </div>
-            <p class="muted" style="margin-top:14px;">${c.total} item${c.total===1?"":"s"} tracked. Dates are never guessed.</p>
+            <p class="muted" style="margin-top:14px;">${esc(tr("overview.note",{n:c.total}))}</p>
           </div>
         </section>
 
         <div class="section-head">
-          <div><h3>Your items</h3><p>Sorted by expiry date. Use the earliest ones first.</p></div>
+          <div><h3>${esc(tr("items.title"))}</h3><p>${esc(tr("items.sub"))}</p></div>
           <div class="filters">
-            ${(["all","expired","soon","safe"] as Filter[]).map(f => `<button class="filter ${filter===f?"active":""}" data-filter="${f}" type="button">${f==="all"?"All":esc(tr(`status.${f}`))}</button>`).join("")}
+            ${(["all","expired","soon","safe"] as Filter[]).map(f => `<button class="filter ${filter===f?"active":""}" data-filter="${f}" type="button">${f==="all"?esc(tr("filter.all")):esc(tr(`status.${f}`))}</button>`).join("")}
           </div>
         </div>
 
-        ${items.length === 0 ? `<div class="empty"><strong>${esc(tr("rack.empty"))}</strong>Add your first product to start tracking.</div>` : `
+        ${items.length === 0 ? `<div class="empty"><strong>${esc(tr("rack.empty"))}</strong>${esc(tr("empty.add"))}</div>` : `
           <div class="grid">
             ${items.map(item => {
               const st = statusOf(item);
@@ -169,27 +169,27 @@ export function mountApp(root: HTMLElement) {
     return `
       <section class="panel-card">
         <div class="section-head" style="margin-top:0">
-          <div><h3>Scan product</h3><p>Scan a barcode/QR or upload a photo of the expiry label. Confirm before saving.</p></div>
+          <div><h3>${esc(tr("scan.heading"))}</h3><p>${esc(tr("scan.sub"))}</p></div>
         </div>
         <div class="scan-grid">
           <div class="scan-box">
-            <h4>Barcode / QR (camera)</h4>
-            <p class="muted">Use your camera to scan a barcode or QR code.</p>
+            <h4>${esc(tr("scan.camera"))}</h4>
+            <p class="muted">${esc(tr("scan.cameraSub"))}</p>
             <video id="scan-video" autoplay playsinline muted style="width:100%;min-height:220px;background:#111;border-radius:14px;display:none;"></video>
             <p id="scan-live-msg" class="muted" style="margin-top:10px;"></p>
             <div class="actions">
-              <button class="btn primary" id="start-camera" type="button">Start camera</button>
-              <button class="btn" id="capture-frame" type="button">Scan now</button>
-              <button class="btn" id="stop-camera" type="button">Stop</button>
+              <button class="btn primary" id="start-camera" type="button">${esc(tr("scan.start"))}</button>
+              <button class="btn" id="capture-frame" type="button">${esc(tr("scan.now"))}</button>
+              <button class="btn" id="stop-camera" type="button">${esc(tr("scan.stop"))}</button>
             </div>
             <div class="field" style="margin-top:14px;">
-              <label>Or upload barcode image</label>
+              <label>${esc(tr("scan.uploadBarcode"))}</label>
               <input id="barcode-image" type="file" accept="image/*" />
             </div>
           </div>
           <div class="scan-box">
-            <h4>Photo of expiry label</h4>
-            <p class="muted">Upload a clear photo of the printed expiry/MFG date.</p>
+            <h4>${esc(tr("scan.photoLabel"))}</h4>
+            <p class="muted">${esc(tr("scan.photoSub"))}</p>
             <input id="expiry-photo" type="file" accept="image/*" />
             <p id="photo-scan-msg" class="muted" style="margin-top:10px;"></p>
           </div>
@@ -207,8 +207,8 @@ export function mountApp(root: HTMLElement) {
     entries.sort((a,b)=> (b.at||"").localeCompare(a.at||""));
     return `
       <section class="panel-card">
-        <div class="section-head" style="margin-top:0"><div><h3>History</h3><p>Recent actions on your items.</p></div></div>
-        ${entries.length===0 ? `<div class="empty"><strong>No history yet</strong>Actions like add, ate, threw, undo will appear here.</div>` :
+        <div class="section-head" style="margin-top:0"><div><h3>${esc(tr("history.title"))}</h3><p>${esc(tr("history.sub"))}</p></div></div>
+        ${entries.length===0 ? `<div class="empty"><strong>${esc(tr("history.empty"))}</strong>${esc(tr("history.emptySub"))}</div>` :
           `<div class="history-list">${entries.slice(0,100).map(e=>`
             <div class="history-row">
               <div><strong>${esc(e.name)}</strong><div class="muted">${esc(e.action)}${e.qty?` · qty ${e.qty}`:""}</div></div>
@@ -227,9 +227,9 @@ export function mountApp(root: HTMLElement) {
     const r = reminderSettings();
     return `
       <section class="panel-card">
-        <div class="section-head" style="margin-top:0"><div><h3>Settings</h3><p>Basic preferences.</p></div></div>
+        <div class="section-head" style="margin-top:0"><div><h3>${esc(tr("settings.title"))}</h3><p>${esc(tr("settings.sub"))}</p></div></div>
         <div class="field" style="max-width:320px;">
-          <label>Expiring soon (days)</label>
+          <label>${esc(tr("settings.soonDays"))}</label>
           <input id="soon-days" type="number" min="1" max="30" value="${s.settings.soonDays}" />
         </div>
         <div class="field" style="max-width:320px;">
@@ -241,19 +241,19 @@ export function mountApp(root: HTMLElement) {
           </select>
         </div>
         <hr style="border:none;border-top:1px solid #e6e3dc;margin:18px 0;" />
-        <h4 style="margin:0 0 8px;font-size:20px;">Reminders & notifications</h4>
+        <h4 style="margin:0 0 8px;font-size:20px;">${esc(tr("settings.reminders"))}</h4>
         <p class="muted" id="notif-status">Notification permission: ${typeof Notification !== "undefined" ? Notification.permission : "not supported"}</p>
         <div class="field" style="max-width:320px;">
-          <label>Reminder time</label>
+          <label>${esc(tr("settings.remindTime"))}</label>
           <input id="remind-time" type="time" value="${esc(r.time || "09:00")}" />
         </div>
         <div class="actions">
-          <button class="btn" id="enable-notifs" type="button">Enable notifications</button>
-          <button class="btn" id="check-reminders" type="button">Check expiring now</button>
-          <button class="btn" id="install-app" type="button">Install app</button>
-          <button class="btn" id="share-app" type="button">Share app link</button>
+          <button class="btn" id="enable-notifs" type="button">${esc(tr("settings.enableNotifs"))}</button>
+          <button class="btn" id="check-reminders" type="button">${esc(tr("settings.checkNow"))}</button>
+          <button class="btn" id="install-app" type="button">${esc(tr("settings.install"))}</button>
+          <button class="btn" id="share-app" type="button">${esc(tr("settings.share"))}</button>
         </div>
-        <p class="muted" style="margin-top:12px;">Data is saved in this browser (localStorage). Photo scan needs backend + GEMINI_API_KEY.</p>
+        <p class="muted" style="margin-top:12px;">${esc(tr("settings.note"))}</p>
       </section>`;
   }
 
@@ -280,7 +280,7 @@ export function mountApp(root: HTMLElement) {
       return st === "expired" || st === "soon";
     }).sort((a,b)=>a.expiryDate.localeCompare(b.expiryDate));
     if (expiring.length === 0) {
-      if (showAlert) showToast("No expiring items right now.");
+      if (showAlert) showToast(tr("msg.noExpiring"));
       return;
     }
     const names = expiring.slice(0,3).map(i=>i.name).join(", ");
@@ -302,15 +302,15 @@ export function mountApp(root: HTMLElement) {
     });
     root.querySelector<HTMLInputElement>("#remind-time")?.addEventListener("change", (e) => {
       const r = reminderSettings(); r.time = (e.target as HTMLInputElement).value || "09:00"; saveReminderSettings(r);
-      showToast("Reminder time saved.");
+      showToast(tr("msg.savedTime"));
     });
     root.querySelector("#enable-notifs")?.addEventListener("click", async () => {
       if (typeof Notification === "undefined") { showToast("Notifications not supported in this browser."); return; }
       const perm = await Notification.requestPermission();
       const el = root.querySelector<HTMLElement>("#notif-status");
       if (el) el.textContent = "Notification permission: " + perm;
-      if (perm === "granted") showToast("Notifications enabled.");
-      else showToast("Notification permission not granted.");
+      if (perm === "granted") showToast(tr("msg.notifOn"));
+      else showToast(tr("msg.notifOff"));
     });
     root.querySelector("#check-reminders")?.addEventListener("click", () => checkReminders(true));
     root.querySelector("#install-app")?.addEventListener("click", async () => {
@@ -362,9 +362,9 @@ export function mountApp(root: HTMLElement) {
     box.innerHTML = `
       <div class="card">
         <div class="cat">${esc(format || "barcode")}</div>
-        <div class="name">Code detected</div>
+        <div class="name">${esc(tr("scan.codeDetected"))}</div>
         <div class="meta" style="margin-top:8px;word-break:break-word;">${esc(raw)}</div>
-        <p class="muted" style="margin-top:10px;">This code identifies the product. Add expiry date before saving.</p>
+        <p class="muted" style="margin-top:10px;">${esc(tr("scan.codeHelp"))}</p>
         <div class="actions">
           <button class="btn primary" id="use-code" type="button">Add this product</button>
         </div>
@@ -457,7 +457,7 @@ export function mountApp(root: HTMLElement) {
           <div class="field"><label>${esc(tr("field.mfg"))}</label><input id="f-mfg" type="date" value="${esc(item?.mfgDate ?? prefill?.mfgDate ?? "")}" /></div>
           <div class="field"><label>${esc(tr("field.shelfLife"))}</label><input id="f-life" type="number" min="0" value="${item?.shelfLifeDays ?? ""}" placeholder="Days" /></div>
         </div>
-        <div class="field"><label>Photo (expiry label)</label><input id="f-photo" type="file" accept="image/*" /></div>
+        <div class="field"><label>${esc(tr("scan.photoLabel"))}</label><input id="f-photo" type="file" accept="image/*" /></div>
         <p id="scan-msg" class="muted">${esc(tr("scan.confirm"))} Dates are never guessed.</p>
         <div class="actions">
           <button class="btn primary" id="f-save" type="button">${esc(tr("action.save"))}</button>
