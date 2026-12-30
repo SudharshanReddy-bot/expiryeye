@@ -473,66 +473,58 @@ export function mountApp(root: HTMLElement) {
   }
 
   function parseDateFromText(text: string): { expiry?: string; mfg?: string } {
-    const t = (text || "").replace(/\s+/g, " ").trim();
+    const rawText = (text || "").replace(/[|]/g, " ").replace(/\s+/g, " ").trim();
+    const t = rawText;
     const out: { expiry?: string; mfg?: string } = {};
-    // common patterns: DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, MM/YYYY, YYYY-MM-DD, DD MMM YYYY
-    const monthMap: Record<string,string> = {jan:"01",feb:"02",mar:"03",apr:"04",may:"05",jun:"06",jul:"07",aug:"08",sep:"09",oct:"10",nov:"11",dec:"12"};
+    const monthMap: Record<string,string> = {jan:"01",feb:"02",mar:"03",apr:"04",may:"05",jun:"06",jul:"07",aug:"08",sep:"09",oct:"10",nov:"11",dec:"12",january:"01",february:"02",march:"03",april:"04",june:"06",july:"07",august:"08",september:"09",october:"10",november:"11",december:"12"};
     function norm(y:string,m:string,d:string) {
-      let yy = Number(y); if (y.length===2) yy += 2000;
+      let yy = Number(y); if (y.length===2) yy += (yy > 50 ? 1900 : 2000);
       const mm = Number(m); const dd = Number(d);
       if (yy<1990||yy>2100||mm<1||mm>12||dd<1||dd>31) return "";
       const dt = new Date(yy,mm-1,dd);
       if (dt.getFullYear()!==yy||dt.getMonth()!==mm-1||dt.getDate()!==dd) return "";
       return `${yy}-${String(mm).padStart(2,"0")}-${String(dd).padStart(2,"0")}`;
     }
+    function parseAnyDate(raw: string): string {
+      const s = raw.trim().replace(/\s+/g, " ");
+      let m = s.match(/^(\d{4})[\/\-. ](\d{1,2})[\/\-. ](\d{1,2})$/);
+      if (m) return norm(m[1], m[2], m[3]);
+      m = s.match(/^(\d{1,2})[\/\-. ](\d{1,2})[\/\-. ](\d{2,4})$/);
+      if (m) return norm(m[3], m[2], m[1]); // DD/MM/YYYY (common on Indian products)
+      m = s.match(/^(\d{1,2})[\/\-. ](\d{4})$/);
+      if (m) return norm(m[2], m[1], "01"); // MM/YYYY
+      m = s.match(/^(\d{1,2})\s*([A-Za-z]{3,9})\s*[\/\-. ]?\s*(\d{2,4})$/);
+      if (m) { const mon = monthMap[m[2].toLowerCase()]; if (mon) return norm(m[3], mon, m[1]); }
+      m = s.match(/^([A-Za-z]{3,9})\s*[\/\-. ]?\s*(\d{2,4})$/);
+      if (m) { const mon = monthMap[m[1].toLowerCase()]; if (mon) return norm(m[2], mon, "01"); }
+      m = s.match(/^(\d{2})(\d{2})(\d{2,4})$/); // DDMMYYYY or DDMMYY
+      if (m) return norm(m[3], m[2], m[1]);
+      return "";
+    }
     const candidates: {type:"expiry"|"mfg"|"any"; date:string; idx:number}[] = [];
-    const lower = t.toLowerCase();
     function push(type:"expiry"|"mfg"|"any", date:string, idx:number){ if(date) candidates.push({type,date,idx}); }
 
-    // labeled dates
     const patterns: {type:"expiry"|"mfg"; re: RegExp}[] = [
-      {type:"expiry", re: /\b(?:exp(?:iry)?|use\s*by|best\s*before|bb|bbe)\s*[:\-]?\s*(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})/ig},
-      {type:"expiry", re: /\b(?:exp(?:iry)?|use\s*by|best\s*before|bb|bbe)\s*[:\-]?\s*(\d{1,2}[\/\-.]\d{4})/ig},
-      {type:"expiry", re: /\b(?:exp(?:iry)?|use\s*by|best\s*before|bb|bbe)\s*[:\-]?\s*(\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2})/ig},
-      {type:"mfg", re: /\b(?:mfg|mfd|manufactured|packed\s*on|pkd|dom)\s*[:\-]?\s*(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})/ig},
-      {type:"mfg", re: /\b(?:mfg|mfd|manufactured|packed\s*on|pkd|dom)\s*[:\-]?\s*(\d{1,2}[\/\-.]\d{4})/ig},
-      {type:"mfg", re: /\b(?:mfg|mfd|manufactured|packed\s*on|pkd|dom)\s*[:\-]?\s*(\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2})/ig},
+      {type:"expiry", re: /\b(?:exp(?:iry)?(?:\s*date)?|use\s*by|use\s*before|best\s*before|bb|bbe)\b\s*[:\-\.]?\s*([0-9]{1,2}[\/\-. ][0-9]{1,2}[\/\-. ][0-9]{2,4}|[0-9]{4}[\/\-. ][0-9]{1,2}[\/\-. ][0-9]{1,2}|[0-9]{1,2}[\/\-. ][0-9]{4}|[0-9]{1,2}\s*[A-Za-z]{3,9}\s*[0-9]{2,4}|[A-Za-z]{3,9}\s*[0-9]{2,4})/ig},
+      {type:"mfg", re: /\b(?:mfg|mfd|mfg\.?\s*date|mfd\.?\s*date|manufactured|mfg\s*dt|packed\s*on|pkd|dom|date\s*of\s*mfg)\b\s*[:\-\.]?\s*([0-9]{1,2}[\/\-. ][0-9]{1,2}[\/\-. ][0-9]{2,4}|[0-9]{4}[\/\-. ][0-9]{1,2}[\/\-. ][0-9]{1,2}|[0-9]{1,2}[\/\-. ][0-9]{4}|[0-9]{1,2}\s*[A-Za-z]{3,9}\s*[0-9]{2,4}|[A-Za-z]{3,9}\s*[0-9]{2,4})/ig},
     ];
     for (const p of patterns) {
       let m: RegExpExecArray | null;
-      while ((m = p.re.exec(t))) {
-        const raw = m[1];
-        const d = parseAnyDate(raw);
-        if (d) push(p.type, d, m.index);
-      }
-    }
-
-    function parseAnyDate(raw: string): string {
-      const s = raw.trim();
-      let m = s.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/);
-      if (m) return norm(m[1], m[2], m[3]);
-      m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
-      if (m) return norm(m[3], m[2], m[1]);
-      m = s.match(/^(\d{1,2})[\/\-.](\d{4})$/);
-      if (m) return norm(m[2], m[1], "01"); // MM/YYYY
-      m = s.match(/^(\d{1,2})\s*([A-Za-z]{3})\s*(\d{2,4})$/);
-      if (m) { const mon = monthMap[m[2].toLowerCase().slice(0,3)]; if (mon) return norm(m[3], mon, m[1]); }
-      m = s.match(/^([A-Za-z]{3})\s*(\d{2,4})$/);
-      if (m) { const mon = monthMap[m[1].toLowerCase().slice(0,3)]; if (mon) return norm(m[2], mon, "01"); }
-      return "";
+      while ((m = p.re.exec(t))) { const d = parseAnyDate(m[1]); if (d) push(p.type, d, m.index); }
     }
 
     // fallback: any dates in text
-    if (!candidates.some(c=>c.type==="expiry")) {
-      const re = /\b(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}|\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}|\d{1,2}[\/\-.]\d{4})\b/g;
-      let m: RegExpExecArray | null;
-      while ((m = re.exec(t))) { const d = parseAnyDate(m[1]); if (d) push("any", d, m.index); }
-    }
+    const re = /\b(\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}|\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}|\d{1,2}[\/\-.]\d{4}|\d{1,2}\s*[A-Za-z]{3,9}\s*\d{2,4}|[A-Za-z]{3,9}\s*\d{4})\b/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(t))) { const d = parseAnyDate(m[1]); if (d) push("any", d, m.index); }
 
     const exp = candidates.find(c=>c.type==="expiry")?.date || candidates.filter(c=>c.type==="any").sort((a,b)=>b.date.localeCompare(a.date))[0]?.date;
     const mfg = candidates.find(c=>c.type==="mfg")?.date || candidates.filter(c=>c.type==="any").sort((a,b)=>a.date.localeCompare(b.date))[0]?.date;
     if (exp) out.expiry = exp;
     if (mfg && mfg !== exp) out.mfg = mfg;
+    // if only one any date and no labels, prefer as expiry
+    const anys = candidates.filter(c=>c.type==="any");
+    if (!out.expiry && !out.mfg && anys.length===1) out.expiry = anys[0].date;
     return out;
   }
   async function stopHtml5Qr() {
@@ -686,18 +678,38 @@ export function mountApp(root: HTMLElement) {
     const labelVideo = root.querySelector<HTMLVideoElement>("#label-video");
     const pmsgEl = () => root.querySelector<HTMLElement>("#photo-scan-msg");
 
+    function preprocessCanvas(src: HTMLCanvasElement) {
+      const c = document.createElement("canvas");
+      c.width = src.width; c.height = src.height;
+      const ctx = c.getContext("2d");
+      if (!ctx) return src;
+      ctx.drawImage(src, 0, 0);
+      const img = ctx.getImageData(0,0,c.width,c.height);
+      const d = img.data;
+      for (let i=0;i<d.length;i+=4) {
+        const gray = 0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2];
+        const contrast = 1.4; // boost
+        let v = ((gray - 128) * contrast) + 128;
+        v = Math.max(0, Math.min(255, v));
+        d[i]=d[i+1]=d[i+2]=v;
+      }
+      ctx.putImageData(img,0,0);
+      return c;
+    }
+
     async function ocrFrame(): Promise<{expiry?:string;mfg?:string;raw?:string} | null> {
       if (!labelVideo || !labelVideo.videoWidth) return null;
       const canvas = document.createElement("canvas");
-      const scale = Math.min(1, 1200 / labelVideo.videoWidth);
+      const scale = Math.min(1, 1400 / labelVideo.videoWidth);
       canvas.width = Math.floor(labelVideo.videoWidth * scale);
       canvas.height = Math.floor(labelVideo.videoHeight * scale);
       const ctx = canvas.getContext("2d");
       if (!ctx) return null;
       ctx.drawImage(labelVideo, 0, 0, canvas.width, canvas.height);
-      const blob: Blob | null = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.9));
+      const pre = preprocessCanvas(canvas);
+      const blob: Blob | null = await new Promise(res => pre.toBlob(res, "image/png"));
       if (!blob) return null;
-      const { data } = await Tesseract.recognize(blob, "eng", { } as any);
+      const { data } = await Tesseract.recognize(blob, "eng");
       const text = data?.text || "";
       const dates = parseDateFromText(text);
       if (dates.expiry || dates.mfg) return { ...dates, raw: text };
@@ -738,8 +750,10 @@ export function mountApp(root: HTMLElement) {
 
         // fallback: client-side OCR
         const pm3 = pmsgEl(); if (pm3) pm3.textContent = lang()==="en"?"Reading text from label (OCR)...":lang()==="kn"?"?????????? ???? ???????????? (OCR)...":"???? ?? ??????? ???? ?? ??? ?? (OCR)...";
-        const { data } = await Tesseract.recognize(blob, "eng");
-        const text = data?.text || "";
+        const pre = preprocessCanvas(canvas);
+        const blob2: Blob | null = await new Promise(res => pre.toBlob(res, "image/png"));
+        const { data } = await Tesseract.recognize(blob2 || blob, "eng");
+        const text = (data?.text || "").replace(/[Oo]/g, (c, i, str) => { return c; });
         const dates = parseDateFromText(text);
         if (dates.expiry || dates.mfg) {
           stopLabelCamera();
