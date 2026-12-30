@@ -80,7 +80,7 @@ export function mountApp(root: HTMLElement) {
           <div class="brand">
             <div>
               <h1>Expiry<span>Eye</span></h1>
-              <p>${esc(tr("hero.sub").length>60?"Track expiry dates before they surprise you.":"Track expiry dates before they surprise you.")}</p>
+              <p>${esc(lang()==="en"?"Track expiry dates before they surprise you.":lang()==="kn"?"ಅವಧಿ ಮುಗಿಯುವ ಮೊದಲು ಬಳಸಿ.":"एक्सपायरी से पहले इस्तेमाल करें।")}</p>
             </div>
           </div>
           <div class="top-actions">
@@ -233,7 +233,7 @@ export function mountApp(root: HTMLElement) {
           <input id="soon-days" type="number" min="1" max="30" value="${s.settings.soonDays}" />
         </div>
         <div class="field" style="max-width:320px;">
-          <label>Language</label>
+          <label>${esc(tr("lang.label"))}</label>
           <select id="lang-select">
             <option value="en" ${s.lang==="en"?"selected":""}>English</option>
             <option value="kn" ${s.lang==="kn"?"selected":""}>ಕನ್ನಡ</option>
@@ -242,7 +242,7 @@ export function mountApp(root: HTMLElement) {
         </div>
         <hr style="border:none;border-top:1px solid #e6e3dc;margin:18px 0;" />
         <h4 style="margin:0 0 8px;font-size:20px;">${esc(tr("settings.reminders"))}</h4>
-        <p class="muted" id="notif-status">Notification permission: ${typeof Notification !== "undefined" ? Notification.permission : "not supported"}</p>
+        <p class="muted" id="notif-status">${esc(lang()==="en"?"Notification permission: ":lang()==="kn"?"ಸೂಚನೆ ಅನುಮತಿ: ":"नोटिफिकेशन अनुमति: ")}${typeof Notification !== "undefined" ? Notification.permission : (lang()==="en"?"not supported":lang()==="kn"?"ಬೆಂಬಲಿತವಲ್ಲ":"समर्थित नहीं")}</p>
         <div class="field" style="max-width:320px;">
           <label>${esc(tr("settings.remindTime"))}</label>
           <input id="remind-time" type="time" value="${esc(r.time || "09:00")}" />
@@ -305,18 +305,18 @@ export function mountApp(root: HTMLElement) {
       showToast(tr("msg.savedTime"));
     });
     root.querySelector("#enable-notifs")?.addEventListener("click", async () => {
-      if (typeof Notification === "undefined") { showToast("Notifications not supported in this browser."); return; }
+      if (typeof Notification === "undefined") { showToast(lang()==="en"?"Notifications not supported in this browser.":lang()==="kn"?"ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಸೂಚನೆಗಳು ಬೆಂಬಲಿತವಲ್ಲ.":"इस ब्राउज़र में नोटिफिकेशन समर्थित नहीं हैं।"); return; }
       const perm = await Notification.requestPermission();
       const el = root.querySelector<HTMLElement>("#notif-status");
-      if (el) el.textContent = "Notification permission: " + perm;
+      if (el) el.textContent = (lang()==="en"?"Notification permission: ":lang()==="kn"?"ಸೂಚನೆ ಅನುಮತಿ: ":"नोटिफिकेशन अनुमति: ") + perm;
       if (perm === "granted") showToast(tr("msg.notifOn"));
       else showToast(tr("msg.notifOff"));
     });
     root.querySelector("#check-reminders")?.addEventListener("click", () => checkReminders(true));
     root.querySelector("#install-app")?.addEventListener("click", async () => {
       const p = (window as any).__pwaPrompt;
-      if (p) { p.prompt(); await p.userChoice.catch(()=>{}); (window as any).__pwaPrompt = null; showToast("Install prompt opened."); }
-      else showToast("Install from browser menu (Add to Home Screen / Install app).");
+      if (p) { p.prompt(); await p.userChoice.catch(()=>{}); (window as any).__pwaPrompt = null; showToast(lang()==="en"?"Install prompt opened.":lang()==="kn"?"ಸ್ಥಾಪನೆ ಪ್ರಾಂಪ್ಟ್ ತೆರೆಯಲಾಗಿದೆ.":"इंस्टॉल प्रॉम्प्ट खुल गया।"); }
+      else showToast(lang()==="en"?"Install from browser menu (Add to Home Screen / Install app).":lang()==="kn"?"ಬ್ರೌಸರ್ ಮೆನುವಿನಿಂದ ಸ್ಥಾಪಿಸಿ (Add to Home Screen / Install app).":"ब्राउज़र मेनू से इंस्टॉल करें (Add to Home Screen / Install app)।");
     });
     root.querySelector("#share-app")?.addEventListener("click", async () => {
       const url = window.location.href;
@@ -326,8 +326,8 @@ export function mountApp(root: HTMLElement) {
           return;
         }
       } catch {}
-      try { await navigator.clipboard.writeText(url); showToast("Link copied. Send it to your friends."); }
-      catch { prompt("Copy this link:", url); }
+      try { await navigator.clipboard.writeText(url); showToast(lang()==="en"?"Link copied. Send it to your friends.":lang()==="kn"?"ಲಿಂಕ್ ನಕಲಿಸಲಾಗಿದೆ. ಸ್ನೇಹಿತರಿಗೆ ಕಳುಹಿಸಿ.":"लिंक कॉपी हो गया। दोस्तों को भेजें।"); }
+      catch { prompt(lang()==="en"?"Copy this link:":lang()==="kn"?"ಈ ಲಿಂಕ್ ನಕಲಿಸಿ:":"यह लिंक कॉपी करें:", url); }
     });
   }
 
@@ -366,7 +366,7 @@ export function mountApp(root: HTMLElement) {
         <div class="meta" style="margin-top:8px;word-break:break-word;">${esc(raw)}</div>
         <p class="muted" style="margin-top:10px;">${esc(tr("scan.codeHelp"))}</p>
         <div class="actions">
-          <button class="btn primary" id="use-code" type="button">Add this product</button>
+          <button class="btn primary" id="use-code" type="button">${esc(tr("action.add"))}</button>
         </div>
       </div>`;
     box.querySelector("#use-code")?.addEventListener("click", () => openAdd({ name: "", batch: "" }));
@@ -380,32 +380,32 @@ export function mountApp(root: HTMLElement) {
       try {
         cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
         if (video) { video.srcObject = cameraStream; video.style.display = "block"; await video.play(); }
-        if (msg) msg.textContent = "Camera on. Point at barcode/QR. Click “Scan now” if auto-detect misses.";
+        if (msg) msg.textContent = lang()==="en"?"Camera on. Point at barcode/QR. Click “Scan now” if auto-detect misses.":lang()==="kn"?"ಕ್ಯಾಮೆರಾ ಚಾಲೂ. ಬಾರ್‌ಕೋಡ್/QR ಗೆ ತೋರಿಸಿ. ಸ್ವಯಂ ಪತ್ತೆ ಆಗದಿದ್ದರೆ “ಈಗ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ” ಒತ್ತಿ.":"कैमरा चालू है। बारकोड/QR की ओर करें। अपने-आप न मिले तो “अभी स्कैन करें” दबाएँ।";
         scanTimer = window.setInterval(async () => {
           if (!video || !video.videoWidth) return;
           const found = await detectBarcodeFromVideo(video);
-          if (found) { stopCamera(); if (video) video.style.display = "none"; if (msg) msg.textContent = "Code detected."; showScanResult(found.raw, found.format); }
+          if (found) { stopCamera(); if (video) video.style.display = "none"; if (msg) msg.textContent = tr("scan.codeDetected")+"."; showScanResult(found.raw, found.format); }
         }, 1000);
       } catch (e: any) {
-        if (msg) msg.textContent = "Camera not available. " + (e?.message || "Allow camera permission or upload an image.");
+        if (msg) msg.textContent = (lang()==="en"?"Camera not available. ":lang()==="kn"?"ಕ್ಯಾಮೆರಾ ಲಭ್ಯವಿಲ್ಲ. ":"कैमरा उपलब्ध नहीं। ") + (e?.message || (lang()==="en"?"Allow camera permission or upload an image.":lang()==="kn"?"ಕ್ಯಾಮೆರಾ ಅನುಮತಿ ನೀಡಿ ಅಥವಾ ಚಿತ್ರ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.":"कैमरा अनुमति दें या फोटो अपलोड करें।"));
       }
     });
     root.querySelector("#capture-frame")?.addEventListener("click", async () => {
       if (!video || !video.videoWidth) { if (msg) msg.textContent = "Start camera first."; return; }
       const found = await detectBarcodeFromVideo(video);
-      if (found) { stopCamera(); video.style.display = "none"; if (msg) msg.textContent = "Code detected."; showScanResult(found.raw, found.format); }
-      else { if (msg) msg.textContent = "No code found in this frame. Try closer/brighter, or upload image."; }
+      if (found) { stopCamera(); video.style.display = "none"; if (msg) msg.textContent = tr("scan.codeDetected")+"."; showScanResult(found.raw, found.format); }
+      else { if (msg) msg.textContent = lang()==="en"?"No code found in this frame. Try closer/brighter, or upload image.":lang()==="kn"?"ಈ ಫ್ರೇಮ್‌ನಲ್ಲಿ ಕೋಡ್ ಸಿಗಲಿಲ್ಲ. ಹತ್ತಿರ/ಬೆಳಕು ಹೆಚ್ಚಿಸಿ ಅಥವಾ ಚಿತ್ರ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.":"इस फ्रेम में कोड नहीं मिला। पास/उजाले में करें या फोटो अपलोड करें।"; }
     });
-    root.querySelector("#stop-camera")?.addEventListener("click", () => { stopCamera(); if (video) { video.style.display="none"; video.srcObject=null; } if (msg) msg.textContent = "Camera stopped."; });
+    root.querySelector("#stop-camera")?.addEventListener("click", () => { stopCamera(); if (video) { video.style.display="none"; video.srcObject=null; } if (msg) msg.textContent = lang()==="en"?"Camera stopped.":lang()==="kn"?"ಕ್ಯಾಮೆರಾ ನಿಲ್ಲಿಸಲಾಗಿದೆ.":"कैमरा बंद हुआ।"; });
 
     root.querySelector<HTMLInputElement>("#barcode-image")?.addEventListener("change", async (e) => {
       const input = e.target as HTMLInputElement;
       const file = input.files?.[0];
       if (!file) return;
-      if (msg) msg.textContent = "Reading barcode image...";
+      if (msg) msg.textContent = lang()==="en"?"Reading barcode image...":lang()==="kn"?"ಬಾರ್‌ಕೋಡ್ ಚಿತ್ರ ಓದಲಾಗುತ್ತಿದೆ...":"बारकोड फोटो पढ़ी जा रही है...";
       const found = await decodeBarcodeFromImage(file);
-      if (found) { if (msg) msg.textContent = "Code detected."; showScanResult(found.raw, found.format); }
-      else { if (msg) msg.textContent = "No barcode found in this image. Try a clearer image. (BarcodeDetector support depends on browser.)"; }
+      if (found) { if (msg) msg.textContent = tr("scan.codeDetected")+"."; showScanResult(found.raw, found.format); }
+      else { if (msg) msg.textContent = lang()==="en"?"No barcode found in this image. Try a clearer image. (BarcodeDetector support depends on browser.)":lang()==="kn"?"ಈ ಚಿತ್ರದಲ್ಲಿ ಬಾರ್‌ಕೋಡ್ ಸಿಗಲಿಲ್ಲ. ಸ್ಪಷ್ಟ ಚಿತ್ರ ಪ್ರಯತ್ನಿಸಿ.":"इस फोटो में बारकोड नहीं मिला। साफ फोटो आज़माएँ।"; }
       input.value = "";
     });
 
@@ -414,20 +414,20 @@ export function mountApp(root: HTMLElement) {
       const file = input.files?.[0];
       if (!file) return;
       const pmsg = root.querySelector<HTMLElement>("#photo-scan-msg");
-      if (pmsg) pmsg.textContent = "Reading photo...";
+      if (pmsg) pmsg.textContent = lang()==="en"?"Reading photo...":lang()==="kn"?"ಫೋಟೋ ಓದಲಾಗುತ್ತಿದೆ...":"फोटो पढ़ी जा रही है...";
       try {
         const items = await scanPhoto(file, "one");
         const it = items?.[0];
         if (it) {
-          if (pmsg) pmsg.textContent = "Photo read. Check and save.";
+          if (pmsg) pmsg.textContent = lang()==="en"?"Photo read. Check and save.":lang()==="kn"?"ಫೋಟೋ ಓದಲಾಗಿದೆ. ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಉಳಿಸಿ.":"फोटो पढ़ ली गई। जांचें और सेव करें।";
           openAdd({ name: it.name || "", expiryDate: it.expiry || it.expiryDate || "", mfgDate: it.mfg || it.mfgDate || "", category: (it.category || "other") as Category });
           const sm = root.querySelector<HTMLElement>("#scan-msg");
           if (sm) sm.textContent = (it.expiry || it.expiryDate) ? "Date found. Check before saving." : "No clear date found. Fill it in manually.";
         } else {
-          if (pmsg) pmsg.textContent = "No date found. Try a closer, brighter photo.";
+          if (pmsg) pmsg.textContent = lang()==="en"?"No date found. Try a closer, brighter photo.":lang()==="kn"?"ದಿನಾಂಕ ಸಿಗಲಿಲ್ಲ. ಹತ್ತಿರದ, ಪ್ರಕಾಶಮಾನ ಫೋಟೋ ಪ್ರಯತ್ನಿಸಿ.":"तारीख नहीं मिली। पास से, साफ रोशनी में फोटो लें।";
         }
       } catch (err: any) {
-        if (pmsg) pmsg.textContent = "Photo scan unavailable (backend/Gemini needed). Add manually.";
+        if (pmsg) pmsg.textContent = lang()==="en"?"Photo scan unavailable (backend/Gemini needed). Add manually.":lang()==="kn"?"ಫೋಟೋ ಸ್ಕ್ಯಾನ್ ಲಭ್ಯವಿಲ್ಲ (backend/Gemini ಬೇಕು). ಕೈಯಿಂದ ಸೇರಿಸಿ.":"फोटो स्कैन उपलब्ध नहीं (backend/Gemini चाहिए)। हाथ से जोड़ें।";
       }
       input.value = "";
     });
@@ -442,7 +442,7 @@ export function mountApp(root: HTMLElement) {
     sheet.innerHTML = `
       <div class="sheet" role="dialog" aria-modal="true">
         <h2>${esc(item ? tr("action.edit") : tr("action.add"))}</h2>
-        <div class="field"><label>${esc(tr("field.name"))}</label><input id="f-name" value="${esc(item?.name ?? prefill?.name ?? "")}" placeholder="e.g. Milk, Paracetamol" /></div>
+        <div class="field"><label>${esc(tr("field.name"))}</label><input id="f-name" value="${esc(item?.name ?? prefill?.name ?? "")}" placeholder="${esc(lang()==="en"?"e.g. Milk, Paracetamol":lang()==="kn"?"ಉದಾ. ಹಾಲು, ಪ್ಯಾರಾಸಿಟಮಾಲ್":"जैसे दूध, पैरासिटामोल")}" /></div>
         <div class="row">
           <div class="field"><label>${esc(tr("field.category"))}</label>
             <select id="f-cat">${cats.map(c=>`<option value="${c}" ${(item?.category??prefill?.category??"other")===c?"selected":""}>${esc(tr("cat."+c))}</option>`).join("")}</select>
@@ -455,7 +455,7 @@ export function mountApp(root: HTMLElement) {
         </div>
         <div class="row">
           <div class="field"><label>${esc(tr("field.mfg"))}</label><input id="f-mfg" type="date" value="${esc(item?.mfgDate ?? prefill?.mfgDate ?? "")}" /></div>
-          <div class="field"><label>${esc(tr("field.shelfLife"))}</label><input id="f-life" type="number" min="0" value="${item?.shelfLifeDays ?? ""}" placeholder="Days" /></div>
+          <div class="field"><label>${esc(tr("field.shelfLife"))}</label><input id="f-life" type="number" min="0" value="${item?.shelfLifeDays ?? ""}" placeholder="${esc(lang()==="en"?"Days":lang()==="kn"?"ದಿನಗಳು":"दिन")}" /></div>
         </div>
         <div class="field"><label>${esc(tr("scan.photoLabel"))}</label><input id="f-photo" type="file" accept="image/*" /></div>
         <p id="scan-msg" class="muted">${esc(tr("scan.confirm"))} Dates are never guessed.</p>
