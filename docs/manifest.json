@@ -2,11 +2,12 @@
   "name": "ExpiryEye",
   "short_name": "ExpiryEye",
   "description": "Track expiry dates before they surprise you.",
-  "start_url": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#F6F3EE",
   "theme_color": "#1C2B2A",
   "icons": [
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]
 }
