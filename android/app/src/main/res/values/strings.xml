@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ExpiryEye</string>
+    <string name="title_activity_main">ExpiryEye</string>
+    <string name="package_name">com.expiryeye.app</string>
+    <string name="custom_url_scheme">com.expiryeye.app</string>
+</resources>

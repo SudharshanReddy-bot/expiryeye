@@ -251,6 +251,7 @@ export function mountApp(root: HTMLElement) {
           <button class="btn" id="enable-notifs" type="button">Enable notifications</button>
           <button class="btn" id="check-reminders" type="button">Check expiring now</button>
           <button class="btn" id="install-app" type="button">Install app</button>
+          <button class="btn" id="share-app" type="button">Share app link</button>
         </div>
         <p class="muted" style="margin-top:12px;">Data is saved in this browser (localStorage). Photo scan needs backend + GEMINI_API_KEY.</p>
       </section>`;
@@ -316,6 +317,17 @@ export function mountApp(root: HTMLElement) {
       const p = (window as any).__pwaPrompt;
       if (p) { p.prompt(); await p.userChoice.catch(()=>{}); (window as any).__pwaPrompt = null; showToast("Install prompt opened."); }
       else showToast("Install from browser menu (Add to Home Screen / Install app).");
+    });
+    root.querySelector("#share-app")?.addEventListener("click", async () => {
+      const url = window.location.href;
+      try {
+        if ((navigator as any).share) {
+          await (navigator as any).share({ title: "ExpiryEye", text: "Track expiry dates with ExpiryEye", url });
+          return;
+        }
+      } catch {}
+      try { await navigator.clipboard.writeText(url); showToast("Link copied. Send it to your friends."); }
+      catch { prompt("Copy this link:", url); }
     });
   }
 
