@@ -45,7 +45,7 @@ def scan_expiry_image(photo: bytes, mode: str = "many"):
         "https://generativelanguage.googleapis.com/v1/models",
     ]
     configured = os.environ.get("GEMINI_MODEL", "").strip()
-    models = [m for m in [configured, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-flash-latest"] if m]
+    models = [m for m in [configured, "gemini-flash-latest", "gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash", "gemini-2.0-flash"] if m]
     seen=set(); model_list=[]
     for m in models:
         if m not in seen: seen.add(m); model_list.append(m)
