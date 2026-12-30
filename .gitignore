@@ -1,0 +1,11 @@
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.env
+server_out.txt
+server_err.txt
+data/
+.playwright-mcp/
+
+tsconfig.tsbuildinfo
