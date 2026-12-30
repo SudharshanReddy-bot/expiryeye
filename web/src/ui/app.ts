@@ -518,13 +518,11 @@ export function mountApp(root: HTMLElement) {
     let m: RegExpExecArray | null;
     while ((m = re.exec(t))) { const d = parseAnyDate(m[1]); if (d) push("any", d, m.index); }
 
-    const exp = candidates.find(c=>c.type==="expiry")?.date || candidates.filter(c=>c.type==="any").sort((a,b)=>b.date.localeCompare(a.date))[0]?.date;
-    const mfg = candidates.find(c=>c.type==="mfg")?.date || candidates.filter(c=>c.type==="any").sort((a,b)=>a.date.localeCompare(b.date))[0]?.date;
+    // Only use explicitly labeled dates. Never guess.
+    const exp = candidates.find(c=>c.type==="expiry")?.date || "";
+    const mfg = candidates.find(c=>c.type==="mfg")?.date || "";
     if (exp) out.expiry = exp;
     if (mfg && mfg !== exp) out.mfg = mfg;
-    // if only one any date and no labels, prefer as expiry
-    const anys = candidates.filter(c=>c.type==="any");
-    if (!out.expiry && !out.mfg && anys.length===1) out.expiry = anys[0].date;
     return out;
   }
   async function stopHtml5Qr() {
