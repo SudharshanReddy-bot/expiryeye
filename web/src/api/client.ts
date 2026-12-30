@@ -2,7 +2,8 @@ import type { Item } from "../domain/types";
 
 const envBase = ((import.meta as any).env?.VITE_API_BASE) || "";
 const isLocalDev = typeof window !== "undefined" && (window.location.port === "5173");
-const BASE = envBase || (isLocalDev ? "http://127.0.0.1:8000" : "");
+const savedBase = typeof window !== "undefined" ? (localStorage.getItem("expiryeye_api_base") || "").trim().replace(/\/$/, "") : "";
+const BASE = savedBase || envBase || (isLocalDev ? "http://127.0.0.1:8000" : "");
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(BASE + path, {
