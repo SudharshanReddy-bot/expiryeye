@@ -38,21 +38,25 @@ def scan_expiry_image(photo: bytes, mode: str = "many"):
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         raise ValueError("GEMINI_API_KEY not configured")
-    endpoint = os.environ.get("GEMINI_ENDPOINT", "https://generativelanguage.googleapis.com/v1beta/models").rstrip("/")
+    base = os.environ.get("GEMINI_ENDPOINT", "").strip().rstrip("/")
+    endpoints = [base] if base else [
+        "https://generativelanguage.googleapis.com/v1beta/models",
+        "https://generativelanguage.googleapis.com/v1/models",
+    ]
     configured = os.environ.get("GEMINI_MODEL", "").strip()
-    models = [m for m in [configured, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite", "gemini-1.5-flash"] if m]
-    # dedupe keep order
+    models = [m for m in [configured, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-flash-latest"] if m]
     seen=set(); model_list=[]
     for m in models:
         if m not in seen: seen.add(m); model_list.append(m)
     errors = []
-    for model in model_list:
-        try:
-            items = _call_gemini(photo, key, model, endpoint)
-            if mode == "one":
-                items = items[:1]
-            return items
-        except Exception as e:
-            errors.append(f"{model}: {e}")
-            continue
-    raise RuntimeError(" | ".join(errors)[:800] or "scan failed")
+    for endpoint in endpoints:
+        for model in model_list:
+            try:
+                items = _call_gemini(photo, key, model, endpoint)
+                if mode == "one":
+                    items = items[:1]
+                return items
+            except Exception as e:
+                errors.append(f"{model}@{endpoint.split('/')[-2]}: {e}")
+                continue
+    raise RuntimeError(" | ".join(errors)[:1200] or "scan failed")
