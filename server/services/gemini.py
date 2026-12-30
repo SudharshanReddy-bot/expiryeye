@@ -12,17 +12,18 @@ def _call_gemini(photo: bytes, key: str, model: str, endpoint: str):
         ]}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
     }
+    url = f"{endpoint}/{model}:generateContent?key={key}"
     req = urllib.request.Request(
-        f"{endpoint}/{model}:generateContent",
+        url,
         data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": key},
+        headers={"Content-Type": "application/json"},
         method="POST",
     )
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             reply = json.load(resp)
     except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", errors="ignore")[:300]
+        detail = e.read().decode("utf-8", errors="ignore")[:500]
         raise RuntimeError(f"Gemini HTTP {e.code}: {detail}")
     text = reply["candidates"][0]["content"]["parts"][0]["text"].strip()
     if text.startswith("```"):

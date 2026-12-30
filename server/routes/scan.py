@@ -13,5 +13,5 @@ async def scan_photo(photo: UploadFile = File(...), mode: str = Form("many")):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"scan failed: {str(e)[:300]}")
+        raise HTTPException(status_code=502, detail=f"scan failed: {str(e)[:800]}")
     return {"items": items}
