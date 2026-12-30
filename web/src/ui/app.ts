@@ -1,4 +1,5 @@
 import type { Item, Category } from "../domain/types";
+import jsQR from "jsqr";
 import { daysLeft, statusFor, formatDate, expiryFromMfg, todayISO } from "../domain/date";
 import { t, type Lang } from "../i18n/i18n";
 import { getState, subscribe, dispatch, newItem, visibleItems } from "../store/store";
@@ -340,6 +341,18 @@ export function mountApp(root: HTMLElement) {
         if (codes && codes[0]?.rawValue) return { raw: codes[0].rawValue, format: codes[0].format || "barcode" };
       } catch {}
     }
+    // Fallback: jsQR for QR codes from video frame
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      if (ctx && canvas.width > 0) {
+        ctx.drawImage(video, 0, 0);
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(img.data, img.width, img.height);
+        if (code && code.data) return { raw: code.data, format: "qr_code" };
+      }
+    } catch {}
     return null;
   }
 
@@ -353,6 +366,19 @@ export function mountApp(root: HTMLElement) {
         if (codes && codes[0]?.rawValue) return { raw: codes[0].rawValue, format: codes[0].format || "barcode" };
       } catch {}
     }
+    // Fallback: jsQR for QR codes
+    try {
+      const bmp = await createImageBitmap(file);
+      const canvas = document.createElement("canvas");
+      canvas.width = bmp.width; canvas.height = bmp.height;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(bmp, 0, 0);
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(img.data, img.width, img.height);
+        if (code && code.data) return { raw: code.data, format: "qr_code" };
+      }
+    } catch {}
     return null;
   }
 
@@ -369,10 +395,13 @@ export function mountApp(root: HTMLElement) {
       if (d.getFullYear()!==year || d.getMonth()!==mm-1 || d.getDate()!==day) return "";
       return `${year}-${String(mm).padStart(2,"0")}-${String(day).padStart(2,"0")}`;
     }
-    const m17 = s.match(/(?:^|\||\(17\))(\d{6})/);
-    const m15 = s.match(/(?:^|\||\(15\))(\d{6})/);
-    const m10 = s.match(/(?:^|\||\(10\))([^\|]{1,20})/);
-    const m01 = s.match(/(?:^|\||\(01\))(\d{14})/);
+    // Only parse when explicit GS1 AI markers are present.
+    const hasAi = /\((01|10|15|17)\)/.test(s) || s.includes("|");
+    if (!hasAi) return out;
+    const m17 = s.match(/(?:\||\(17\)|^17)(\d{6})/);
+    const m15 = s.match(/(?:\||\(15\)|^15)(\d{6})/);
+    const m10 = s.match(/(?:\||\(10\))([^\|]{1,20})/);
+    const m01 = s.match(/(?:\||\(01\)|^01)(\d{14})/);
     if (m17) out.expiry = parseDate(m17[1]);
     if (!out.expiry && m15) out.expiry = parseDate(m15[1]);
     if (m10) out.batch = m10[1].trim();
