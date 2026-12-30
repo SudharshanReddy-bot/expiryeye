@@ -5,22 +5,31 @@ import { getState, subscribe, dispatch, newItem, visibleItems } from "../store/s
 import { scanPhoto } from "../api/client";
 
 type Filter = "all" | "expired" | "soon" | "safe";
+type View = "items" | "scan" | "history" | "settings";
 
 export function mountApp(root: HTMLElement) {
   let filter: Filter = "all";
+  let view: View = "items";
   let editing: Item | null = null;
   let showAdd = false;
   let lastUndoId: string | null = null;
   let toastTimer: number | null = null;
+  let cameraStream: MediaStream | null = null;
+  let scanTimer: number | null = null;
 
   function lang(): Lang { return getState().lang; }
   function tr(key: string, vars?: Record<string, string | number>) { return t(lang(), key, vars); }
   function esc(s: unknown) {
     return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
+  function statusOf(item: Item) { return statusFor(item.expiryDate, getState().settings.soonDays, todayISO()); }
+  function closeSheet() { showAdd = false; editing = null; const el = root.querySelector<HTMLElement>("#sheet"); if (el) { el.classList.remove("show"); el.innerHTML = ""; } }
+  function openAdd(prefill?: Partial<Item>) { editing = null; showAdd = true; renderSheet(prefill); }
+  function openEdit(item: Item) { editing = item; showAdd = true; renderSheet(item); }
 
-  function statusOf(item: Item) {
-    return statusFor(item.expiryDate, getState().settings.soonDays, todayISO());
+  function stopCamera() {
+    if (scanTimer) { window.clearInterval(scanTimer); scanTimer = null; }
+    if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; }
   }
 
   function showToast(label: string, undoId?: string) {
@@ -29,11 +38,7 @@ export function mountApp(root: HTMLElement) {
     if (!el) return;
     el.innerHTML = `<span>${esc(label)}</span>${undoId ? `<button id="undo-btn" type="button">${esc(tr("action.undo"))}</button>` : ""}`;
     el.classList.add("show");
-    el.querySelector("#undo-btn")?.addEventListener("click", () => {
-      if (lastUndoId) dispatch({ type: "undo", id: lastUndoId });
-      lastUndoId = null;
-      el.classList.remove("show");
-    });
+    el.querySelector("#undo-btn")?.addEventListener("click", () => { if (lastUndoId) dispatch({ type: "undo", id: lastUndoId }); lastUndoId = null; el.classList.remove("show"); });
     if (toastTimer) window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => { el.classList.remove("show"); lastUndoId = null; }, 5000);
   }
@@ -45,31 +50,17 @@ export function mountApp(root: HTMLElement) {
     showToast(mode === "ate" ? tr("action.ate") : tr("action.threw"), id);
   }
 
-  function closeSheet() {
-    showAdd = false; editing = null;
-    const el = root.querySelector<HTMLElement>("#sheet");
-    if (el) { el.classList.remove("show"); el.innerHTML = ""; }
-  }
-
-  function openAdd(prefill?: Partial<Item>) { editing = null; showAdd = true; renderSheet(prefill); }
-  function openEdit(item: Item) { editing = item; showAdd = true; renderSheet(item); }
-
   function filteredItems() {
     const items = visibleItems(getState()).slice().sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
     if (filter === "all") return items;
     return items.filter((i) => statusOf(i) === filter);
   }
-
   function counts() {
     const items = visibleItems(getState());
     let expired = 0, soon = 0, safe = 0;
-    for (const it of items) {
-      const st = statusOf(it);
-      if (st === "expired") expired++; else if (st === "soon") soon++; else safe++;
-    }
+    for (const it of items) { const st = statusOf(it); if (st === "expired") expired++; else if (st === "soon") soon++; else safe++; }
     return { expired, soon, safe, total: items.length };
   }
-
   function daysText(item: Item) {
     const dl = daysLeft(item.expiryDate, todayISO());
     if (dl === null) return "";
@@ -100,6 +91,12 @@ export function mountApp(root: HTMLElement) {
           </div>
         </header>
 
+        <nav class="main-nav">
+          ${([["items","Items"],["scan","Scan"],["history","History"],["settings","Settings"]] as [View,string][]).map(([k,label]) =>
+            `<button class="nav-btn ${view===k?"active":""}" data-view="${k}" type="button">${label}</button>`).join("")}
+        </nav>
+
+        ${view === "items" ? `
         <section class="hero">
           <div class="hero-card">
             <div class="eyebrow">Home food & product tracker</div>
@@ -107,7 +104,7 @@ export function mountApp(root: HTMLElement) {
             <p class="sub">Keep groceries, medicines, and household items in one clear place. See what’s expiring soon and avoid waste.</p>
             <div class="hero-actions">
               <button class="btn primary" id="add-hero" type="button">${esc(tr("action.add"))}</button>
-              <button class="btn soft" id="scan-hero" type="button">Scan / Upload label</button>
+              <button class="btn soft" id="go-scan" type="button">Scan / Upload label</button>
             </div>
           </div>
           <div class="summary">
@@ -122,21 +119,13 @@ export function mountApp(root: HTMLElement) {
         </section>
 
         <div class="section-head">
-          <div>
-            <h3>Your items</h3>
-            <p>Sorted by expiry date. Use the earliest ones first.</p>
-          </div>
+          <div><h3>Your items</h3><p>Sorted by expiry date. Use the earliest ones first.</p></div>
           <div class="filters">
             ${(["all","expired","soon","safe"] as Filter[]).map(f => `<button class="filter ${filter===f?"active":""}" data-filter="${f}" type="button">${f==="all"?"All":esc(tr(`status.${f}`))}</button>`).join("")}
           </div>
         </div>
 
-        ${items.length === 0 ? `
-          <div class="empty">
-            <strong>${esc(tr("rack.empty"))}</strong>
-            Add your first product to start tracking.
-          </div>
-        ` : `
+        ${items.length === 0 ? `<div class="empty"><strong>${esc(tr("rack.empty"))}</strong>Add your first product to start tracking.</div>` : `
           <div class="grid">
             ${items.map(item => {
               const st = statusOf(item);
@@ -158,24 +147,281 @@ export function mountApp(root: HTMLElement) {
                 </div>
               </article>`;
             }).join("")}
-          </div>
-        `}
+          </div>`}
+        ` : ""}
+
+        ${view === "scan" ? renderScanView() : ""}
+        ${view === "history" ? renderHistoryView() : ""}
+        ${view === "settings" ? renderSettingsView() : ""}
       </div>
 
       <div class="sheet-backdrop" id="sheet"></div>
       <div class="toast" id="toast"></div>
     `;
 
+    wireCommon();
+    if (view === "items") wireItems();
+    if (view === "scan") wireScan();
+    if (view === "settings") wireSettings();
+  }
+
+  function renderScanView() {
+    return `
+      <section class="panel-card">
+        <div class="section-head" style="margin-top:0">
+          <div><h3>Scan product</h3><p>Scan a barcode/QR or upload a photo of the expiry label. Confirm before saving.</p></div>
+        </div>
+        <div class="scan-grid">
+          <div class="scan-box">
+            <h4>Barcode / QR (camera)</h4>
+            <p class="muted">Use your camera to scan a barcode or QR code.</p>
+            <video id="scan-video" autoplay playsinline muted style="width:100%;min-height:220px;background:#111;border-radius:14px;display:none;"></video>
+            <p id="scan-live-msg" class="muted" style="margin-top:10px;"></p>
+            <div class="actions">
+              <button class="btn primary" id="start-camera" type="button">Start camera</button>
+              <button class="btn" id="capture-frame" type="button">Scan now</button>
+              <button class="btn" id="stop-camera" type="button">Stop</button>
+            </div>
+            <div class="field" style="margin-top:14px;">
+              <label>Or upload barcode image</label>
+              <input id="barcode-image" type="file" accept="image/*" />
+            </div>
+          </div>
+          <div class="scan-box">
+            <h4>Photo of expiry label</h4>
+            <p class="muted">Upload a clear photo of the printed expiry/MFG date.</p>
+            <input id="expiry-photo" type="file" accept="image/*" />
+            <p id="photo-scan-msg" class="muted" style="margin-top:10px;"></p>
+          </div>
+        </div>
+        <div id="scan-result" style="margin-top:16px;"></div>
+      </section>`;
+  }
+
+  function renderHistoryView() {
+    const items = getState().items.slice();
+    const entries: {name:string; action:string; at:string; qty?:number}[] = [];
+    for (const it of items) {
+      for (const h of (it.history||[])) entries.push({ name: it.name, action: h.action, at: h.at, qty: h.qty });
+    }
+    entries.sort((a,b)=> (b.at||"").localeCompare(a.at||""));
+    return `
+      <section class="panel-card">
+        <div class="section-head" style="margin-top:0"><div><h3>History</h3><p>Recent actions on your items.</p></div></div>
+        ${entries.length===0 ? `<div class="empty"><strong>No history yet</strong>Actions like add, ate, threw, undo will appear here.</div>` :
+          `<div class="history-list">${entries.slice(0,100).map(e=>`
+            <div class="history-row">
+              <div><strong>${esc(e.name)}</strong><div class="muted">${esc(e.action)}${e.qty?` · qty ${e.qty}`:""}</div></div>
+              <div class="muted">${esc(new Date(e.at).toLocaleString())}</div>
+            </div>`).join("")}</div>`}
+      </section>`;
+  }
+
+  function reminderSettings() {
+    try { return JSON.parse(localStorage.getItem("expiryeye_reminders") || "{}"); } catch { return {}; }
+  }
+  function saveReminderSettings(v: any) { localStorage.setItem("expiryeye_reminders", JSON.stringify(v)); }
+
+  function renderSettingsView() {
+    const s = getState();
+    const r = reminderSettings();
+    return `
+      <section class="panel-card">
+        <div class="section-head" style="margin-top:0"><div><h3>Settings</h3><p>Basic preferences.</p></div></div>
+        <div class="field" style="max-width:320px;">
+          <label>Expiring soon (days)</label>
+          <input id="soon-days" type="number" min="1" max="30" value="${s.settings.soonDays}" />
+        </div>
+        <div class="field" style="max-width:320px;">
+          <label>Language</label>
+          <select id="lang-select">
+            <option value="en" ${s.lang==="en"?"selected":""}>English</option>
+            <option value="kn" ${s.lang==="kn"?"selected":""}>ಕನ್ನಡ</option>
+            <option value="hi" ${s.lang==="hi"?"selected":""}>हिन्दी</option>
+          </select>
+        </div>
+        <hr style="border:none;border-top:1px solid #e6e3dc;margin:18px 0;" />
+        <h4 style="margin:0 0 8px;font-size:20px;">Reminders & notifications</h4>
+        <p class="muted" id="notif-status">Notification permission: ${typeof Notification !== "undefined" ? Notification.permission : "not supported"}</p>
+        <div class="field" style="max-width:320px;">
+          <label>Reminder time</label>
+          <input id="remind-time" type="time" value="${esc(r.time || "09:00")}" />
+        </div>
+        <div class="actions">
+          <button class="btn" id="enable-notifs" type="button">Enable notifications</button>
+          <button class="btn" id="check-reminders" type="button">Check expiring now</button>
+          <button class="btn" id="install-app" type="button">Install app</button>
+        </div>
+        <p class="muted" style="margin-top:12px;">Data is saved in this browser (localStorage). Photo scan needs backend + GEMINI_API_KEY.</p>
+      </section>`;
+  }
+
+  function wireCommon() {
     root.querySelectorAll<HTMLButtonElement>("[data-lang]").forEach(btn => btn.addEventListener("click", () => dispatch({ type:"setLang", lang: btn.dataset.lang as Lang })));
+    root.querySelectorAll<HTMLButtonElement>("[data-view]").forEach(btn => btn.addEventListener("click", () => { stopCamera(); view = (btn.dataset.view as View) || "items"; render(); }));
     root.querySelector("#add-top")?.addEventListener("click", () => openAdd());
+  }
+
+  function wireItems() {
     root.querySelector("#add-hero")?.addEventListener("click", () => openAdd());
-    root.querySelector("#scan-hero")?.addEventListener("click", () => openAdd());
+    root.querySelector("#go-scan")?.addEventListener("click", () => { view = "scan"; render(); });
     root.querySelectorAll<HTMLButtonElement>("[data-filter]").forEach(btn => btn.addEventListener("click", () => { filter = (btn.dataset.filter as Filter) || "all"; render(); }));
     root.querySelectorAll<HTMLButtonElement>("[data-edit]").forEach(btn => btn.addEventListener("click", () => { const item = getState().items.find(i=>i.id===btn.dataset.edit); if(item) openEdit(item); }));
     root.querySelectorAll<HTMLButtonElement>("[data-ate]").forEach(btn => btn.addEventListener("click", () => consume(btn.dataset.ate!, "ate")));
     root.querySelectorAll<HTMLButtonElement>("[data-threw]").forEach(btn => btn.addEventListener("click", () => consume(btn.dataset.threw!, "threw")));
   }
 
+  function checkReminders(showAlert = true) {
+    const s = getState();
+    const items = visibleItems(s);
+    const expiring = items.filter(it => {
+      const st = statusFor(it.expiryDate, s.settings.soonDays, todayISO());
+      return st === "expired" || st === "soon";
+    }).sort((a,b)=>a.expiryDate.localeCompare(b.expiryDate));
+    if (expiring.length === 0) {
+      if (showAlert) showToast("No expiring items right now.");
+      return;
+    }
+    const names = expiring.slice(0,3).map(i=>i.name).join(", ");
+    const msg = `${expiring.length} item(s) need attention: ${names}${expiring.length>3?"...":""}`;
+    if (showAlert) showToast(msg);
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      try { new Notification("ExpiryEye reminder", { body: msg, icon: "/icon.svg" }); } catch {}
+    }
+    localStorage.setItem("expiryeye_last_reminder", todayISO());
+  }
+
+  function wireSettings() {
+    root.querySelector<HTMLInputElement>("#soon-days")?.addEventListener("change", (e) => {
+      const v = Number((e.target as HTMLInputElement).value);
+      if (Number.isFinite(v) && v >= 1) dispatch({ type:"setSoonDays", days: v });
+    });
+    root.querySelector<HTMLSelectElement>("#lang-select")?.addEventListener("change", (e) => {
+      dispatch({ type:"setLang", lang: (e.target as HTMLSelectElement).value as Lang });
+    });
+    root.querySelector<HTMLInputElement>("#remind-time")?.addEventListener("change", (e) => {
+      const r = reminderSettings(); r.time = (e.target as HTMLInputElement).value || "09:00"; saveReminderSettings(r);
+      showToast("Reminder time saved.");
+    });
+    root.querySelector("#enable-notifs")?.addEventListener("click", async () => {
+      if (typeof Notification === "undefined") { showToast("Notifications not supported in this browser."); return; }
+      const perm = await Notification.requestPermission();
+      const el = root.querySelector<HTMLElement>("#notif-status");
+      if (el) el.textContent = "Notification permission: " + perm;
+      if (perm === "granted") showToast("Notifications enabled.");
+      else showToast("Notification permission not granted.");
+    });
+    root.querySelector("#check-reminders")?.addEventListener("click", () => checkReminders(true));
+    root.querySelector("#install-app")?.addEventListener("click", async () => {
+      const p = (window as any).__pwaPrompt;
+      if (p) { p.prompt(); await p.userChoice.catch(()=>{}); (window as any).__pwaPrompt = null; showToast("Install prompt opened."); }
+      else showToast("Install from browser menu (Add to Home Screen / Install app).");
+    });
+  }
+
+  async function detectBarcodeFromVideo(video: HTMLVideoElement): Promise<{raw:string, format:string} | null> {
+    const BD = (window as any).BarcodeDetector;
+    if (BD) {
+      try {
+        const detector = new BD({ formats: ["qr_code","ean_13","ean_8","code_128","code_39","upc_a","upc_e","data_matrix","itf","pdf417"] });
+        const codes = await detector.detect(video);
+        if (codes && codes[0]?.rawValue) return { raw: codes[0].rawValue, format: codes[0].format || "barcode" };
+      } catch {}
+    }
+    return null;
+  }
+
+  async function decodeBarcodeFromImage(file: File): Promise<{raw:string, format:string} | null> {
+    const BD = (window as any).BarcodeDetector;
+    if (BD) {
+      try {
+        const bmp = await createImageBitmap(file);
+        const detector = new BD({ formats: ["qr_code","ean_13","ean_8","code_128","code_39","upc_a","upc_e","data_matrix","itf","pdf417"] });
+        const codes = await detector.detect(bmp);
+        if (codes && codes[0]?.rawValue) return { raw: codes[0].rawValue, format: codes[0].format || "barcode" };
+      } catch {}
+    }
+    return null;
+  }
+
+  function showScanResult(raw: string, format: string) {
+    const box = root.querySelector<HTMLElement>("#scan-result");
+    if (!box) return;
+    box.innerHTML = `
+      <div class="card">
+        <div class="cat">${esc(format || "barcode")}</div>
+        <div class="name">Code detected</div>
+        <div class="meta" style="margin-top:8px;word-break:break-word;">${esc(raw)}</div>
+        <p class="muted" style="margin-top:10px;">This code identifies the product. Add expiry date before saving.</p>
+        <div class="actions">
+          <button class="btn primary" id="use-code" type="button">Add this product</button>
+        </div>
+      </div>`;
+    box.querySelector("#use-code")?.addEventListener("click", () => openAdd({ name: "", batch: "" }));
+  }
+
+  function wireScan() {
+    const video = root.querySelector<HTMLVideoElement>("#scan-video");
+    const msg = root.querySelector<HTMLElement>("#scan-live-msg");
+    root.querySelector("#start-camera")?.addEventListener("click", async () => {
+      stopCamera();
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+        if (video) { video.srcObject = cameraStream; video.style.display = "block"; await video.play(); }
+        if (msg) msg.textContent = "Camera on. Point at barcode/QR. Click “Scan now” if auto-detect misses.";
+        scanTimer = window.setInterval(async () => {
+          if (!video || !video.videoWidth) return;
+          const found = await detectBarcodeFromVideo(video);
+          if (found) { stopCamera(); if (video) video.style.display = "none"; if (msg) msg.textContent = "Code detected."; showScanResult(found.raw, found.format); }
+        }, 1000);
+      } catch (e: any) {
+        if (msg) msg.textContent = "Camera not available. " + (e?.message || "Allow camera permission or upload an image.");
+      }
+    });
+    root.querySelector("#capture-frame")?.addEventListener("click", async () => {
+      if (!video || !video.videoWidth) { if (msg) msg.textContent = "Start camera first."; return; }
+      const found = await detectBarcodeFromVideo(video);
+      if (found) { stopCamera(); video.style.display = "none"; if (msg) msg.textContent = "Code detected."; showScanResult(found.raw, found.format); }
+      else { if (msg) msg.textContent = "No code found in this frame. Try closer/brighter, or upload image."; }
+    });
+    root.querySelector("#stop-camera")?.addEventListener("click", () => { stopCamera(); if (video) { video.style.display="none"; video.srcObject=null; } if (msg) msg.textContent = "Camera stopped."; });
+
+    root.querySelector<HTMLInputElement>("#barcode-image")?.addEventListener("change", async (e) => {
+      const input = e.target as HTMLInputElement;
+      const file = input.files?.[0];
+      if (!file) return;
+      if (msg) msg.textContent = "Reading barcode image...";
+      const found = await decodeBarcodeFromImage(file);
+      if (found) { if (msg) msg.textContent = "Code detected."; showScanResult(found.raw, found.format); }
+      else { if (msg) msg.textContent = "No barcode found in this image. Try a clearer image. (BarcodeDetector support depends on browser.)"; }
+      input.value = "";
+    });
+
+    root.querySelector<HTMLInputElement>("#expiry-photo")?.addEventListener("change", async (e) => {
+      const input = e.target as HTMLInputElement;
+      const file = input.files?.[0];
+      if (!file) return;
+      const pmsg = root.querySelector<HTMLElement>("#photo-scan-msg");
+      if (pmsg) pmsg.textContent = "Reading photo...";
+      try {
+        const items = await scanPhoto(file, "one");
+        const it = items?.[0];
+        if (it) {
+          if (pmsg) pmsg.textContent = "Photo read. Check and save.";
+          openAdd({ name: it.name || "", expiryDate: it.expiry || it.expiryDate || "", mfgDate: it.mfg || it.mfgDate || "", category: (it.category || "other") as Category });
+          const sm = root.querySelector<HTMLElement>("#scan-msg");
+          if (sm) sm.textContent = (it.expiry || it.expiryDate) ? "Date found. Check before saving." : "No clear date found. Fill it in manually.";
+        } else {
+          if (pmsg) pmsg.textContent = "No date found. Try a closer, brighter photo.";
+        }
+      } catch (err: any) {
+        if (pmsg) pmsg.textContent = "Photo scan unavailable (backend/Gemini needed). Add manually.";
+      }
+      input.value = "";
+    });
+  }
+
+  // ---- add/edit sheet ----
   function renderSheet(prefill?: Partial<Item>) {
     const item = editing;
     const sheet = root.querySelector<HTMLElement>("#sheet")!;
@@ -196,7 +442,7 @@ export function mountApp(root: HTMLElement) {
           <div class="field"><label>${esc(tr("field.batch"))}</label><input id="f-batch" value="${esc(item?.batch ?? prefill?.batch ?? "")}" /></div>
         </div>
         <div class="row">
-          <div class="field"><label>${esc(tr("field.mfg"))}</label><input id="f-mfg" type="date" value="${esc(item?.mfgDate ?? "")}" /></div>
+          <div class="field"><label>${esc(tr("field.mfg"))}</label><input id="f-mfg" type="date" value="${esc(item?.mfgDate ?? prefill?.mfgDate ?? "")}" /></div>
           <div class="field"><label>${esc(tr("field.shelfLife"))}</label><input id="f-life" type="number" min="0" value="${item?.shelfLifeDays ?? ""}" placeholder="Days" /></div>
         </div>
         <div class="field"><label>Photo (expiry label)</label><input id="f-photo" type="file" accept="image/*" /></div>
@@ -230,14 +476,9 @@ export function mountApp(root: HTMLElement) {
           if (mfg && (it.mfg || it.mfgDate)) mfg.value = it.mfg || it.mfgDate;
           if (life && it.months) life.value = String(Math.round(Number(it.months) * 30));
           if (cat && it.category && ["pouch","carton","bottle","jar","medicine_strip","tube","other"].includes(it.category)) cat.value = it.category;
-          const foundDate = it.expiry || it.expiryDate;
-          if (msg) msg.textContent = foundDate ? "Date found. Check before saving." : "No clear date found. Fill it in manually.";
-        } else {
-          if (msg) msg.textContent = "No date found. Try a closer, brighter photo.";
-        }
-      } catch (err: any) {
-        if (msg) msg.textContent = "Photo scan unavailable (backend needed). Add details manually.";
-      }
+          if (msg) msg.textContent = (it.expiry || it.expiryDate) ? "Date found. Check before saving." : "No clear date found. Fill it in manually.";
+        } else { if (msg) msg.textContent = "No date found. Try a closer, brighter photo."; }
+      } catch (err: any) { if (msg) msg.textContent = "Photo scan unavailable (backend/Gemini needed). Add details manually."; }
       input.value = "";
     });
     sheet.querySelector("#f-save")?.addEventListener("click", () => {

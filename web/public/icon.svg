@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="28" fill="#1C2B2A"/>
+  <circle cx="64" cy="58" r="28" fill="none" stroke="#CFE0C8" stroke-width="6"/>
+  <circle cx="64" cy="58" r="4" fill="#E5A000"/>
+  <line x1="64" y1="58" x2="64" y2="40" stroke="#F6F3EE" stroke-width="4" stroke-linecap="round"/>
+  <line x1="64" y1="58" x2="78" y2="66" stroke="#E5A000" stroke-width="4" stroke-linecap="round"/>
+  <path d="M34 96h60" stroke="#AEB8BD" stroke-width="6" stroke-linecap="round"/>
+  <text x="64" y="112" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#F6F3EE" text-anchor="middle">EE</text>
+</svg>
