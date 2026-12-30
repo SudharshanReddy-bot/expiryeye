@@ -471,7 +471,10 @@ export function mountApp(root: HTMLElement) {
         if (msg) msg.textContent = lang()==="en"?"Starting camera...":lang()==="kn"?"ಕ್ಯಾಮೆರಾ ಪ್ರಾರಂಭವಾಗುತ್ತಿದೆ...":"कैमरा शुरू हो रहा है...";
         await html5Qr.start(
           { facingMode: "environment" },
-          { fps: 10, qrbox: { width: 250, height: 180 } },
+          { fps: 15, qrbox: (vw: number, vh: number) => {
+              const m = Math.floor(Math.min(vw, vh) * 0.7);
+              return { width: m, height: Math.floor(m * 0.6) };
+            }, disableFlip: false },
           (decodedText, decodedResult) => {
             const format = (decodedResult as any)?.result?.format?.formatName || "barcode";
             if (msg) msg.textContent = tr("scan.codeDetected") + ".";
@@ -484,8 +487,22 @@ export function mountApp(root: HTMLElement) {
         if (msg) msg.textContent = (lang()==="en"?"Camera not available. ":lang()==="kn"?"ಕ್ಯಾಮೆರಾ ಲಭ್ಯವಿಲ್ಲ. ":"कैमरा उपलब्ध नहीं। ") + (e?.message || "");
       }
     });
-    root.querySelector("#capture-frame")?.addEventListener("click", async () => {
-      if (msg) msg.textContent = lang()==="en"?"Auto-scan is running. Hold code steady in camera.":lang()==="kn"?"ಸ್ವಯಂ ಸ್ಕ್ಯಾನ್ ನಡೆಯುತ್ತಿದೆ. ಕೋಡ್ ಸ್ಥಿರವಾಗಿ ಹಿಡಿಯಿರಿ.":"ऑटो-स्कैन चल रहा है। कोड स्थिर रखें।";
+        root.querySelector("#capture-frame")?.addEventListener("click", async () => {
+      // manual single-frame decode from the running html5-qrcode video
+      const v = root.querySelector<HTMLVideoElement>("#qr-reader-region video") as HTMLVideoElement | null;
+      if (!v || !v.videoWidth) {
+        if (msg) msg.textContent = lang()==="en"?"Start camera first.":lang()==="kn"?"????? ???????? ??????????.":"???? ????? ???? ?????";
+        return;
+      }
+      if (msg) msg.textContent = lang()==="en"?"Scanning...":lang()==="kn"?"???????? ?????????...":"????? ?? ??? ??...";
+      const found = await (async () => {
+        const BD = (window as any).BarcodeDetector;
+        if (BD) { try { const detector = new BD({ formats: ["qr_code","ean_13","ean_8","code_128","code_39","upc_a","upc_e","data_matrix","itf","pdf417"] }); const codes = await detector.detect(v); if (codes && codes[0]?.rawValue) return { raw: codes[0].rawValue, format: codes[0].format || "barcode" }; } catch {} }
+        try { const canvas = document.createElement("canvas"); canvas.width=v.videoWidth; canvas.height=v.videoHeight; const ctx=canvas.getContext("2d"); if(ctx){ ctx.drawImage(v,0,0); const img=ctx.getImageData(0,0,canvas.width,canvas.height); const code = jsQR(img.data,img.width,img.height); if (code && code.data) return { raw: code.data, format: "qr_code" }; } } catch {}
+        return null;
+      })();
+      if (found) { await stopHtml5Qr(); if(region) region.style.display="none"; if (msg) msg.textContent = tr("scan.codeDetected")+"."; showScanResult(found.raw, found.format); }
+      else { if (msg) msg.textContent = lang()==="en"?"No code found. Move closer, improve light, and hold steady.":lang()==="kn"?"???? ????????. ?????? ????, ????? ????????, ????????? ????????.":"??? ???? ????? ??? ????, ????? ??????, ?? ????? ?????"; }
     });
     root.querySelector("#stop-camera")?.addEventListener("click", async () => {
       await stopHtml5Qr();
